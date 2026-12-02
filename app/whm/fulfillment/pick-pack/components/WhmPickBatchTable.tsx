@@ -25,9 +25,10 @@ function statusBadge(status: string) {
 type Props = {
   batches: WhmPickBatch[];
   variant: 'active' | 'history';
+  onOpen?: (batch: WhmPickBatch) => void;
 };
 
-export default function WhmPickBatchTable({ batches, variant }: Props) {
+export default function WhmPickBatchTable({ batches, variant, onOpen }: Props) {
   if (!batches.length) {
     return (
       <div className="py-16 text-center">
@@ -62,7 +63,7 @@ export default function WhmPickBatchTable({ batches, variant }: Props) {
             <th className={th}>Batch #</th>
             <th className={th}>Type</th>
             <th className={th}>Orders</th>
-            <th className={th}>Mother WH ref</th>
+            <th className={th}>Client</th>
             <th className={th}>Style lines</th>
             <th className={th}>Progress</th>
             <th className={th}>Status</th>
@@ -73,7 +74,7 @@ export default function WhmPickBatchTable({ batches, variant }: Props) {
           {batches.map((batch) => {
             const progress = batch.required > 0 ? Math.round((batch.picked / batch.required) * 100) : 0;
             return (
-              <tr key={batch.id} className="hover:bg-purple-50/40 cursor-pointer transition-colors">
+              <tr key={batch.id} className="hover:bg-purple-50/40 cursor-pointer transition-colors" onClick={() => onOpen?.(batch)}>
                 <td className={`${td} font-bold text-gray-900`}>{batch.batchNumber}</td>
                 <td className={td}>
                   <span

@@ -55,19 +55,11 @@ export default function WhmInwardPage() {
             <i className="ri-building-4-line text-4xl text-teal-500 mb-3" aria-hidden />
             <h2 className="text-sm font-bold text-gray-700 mb-1">Production receiving</h2>
             <p className="text-[11px] text-gray-500 max-w-md">
-              Receive checked handkerchiefs from factory floor into FG stock (by product, sort no, style code). (Static placeholder.)
+              Final checking does not post stock. Receive the style code on Inward Received and accept it.
             </p>
           </div>
         ) : (
-          <div className="p-[10px] border-t border-gray-100 min-h-[280px]">
-            <div className="flex flex-col items-center justify-center py-16 text-center">
-              <i className="ri-truck-line text-4xl text-amber-400 mb-3" aria-hidden />
-              <h2 className="text-sm font-bold text-gray-700 mb-1">Upcoming inward</h2>
-              <p className="text-[11px] text-gray-500 max-w-md">
-                Expected receipts from factory QC and holding transfers will appear here. (Static placeholder.)
-              </p>
-            </div>
-          </div>
+          <WhmInwardReceivedPanel fixedStatus="pending" />
         )}
       </div>
     </div>

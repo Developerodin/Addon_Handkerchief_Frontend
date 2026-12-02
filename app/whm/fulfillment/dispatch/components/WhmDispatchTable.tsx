@@ -14,9 +14,10 @@ type Props = {
   onToggle: (id: string) => void;
   onToggleAll: (allChecked: boolean) => void;
   allChecked: boolean;
+  onManage?: (id: string) => void;
 };
 
-export default function WhmDispatchTable({ rows, variant, selected, onToggle, onToggleAll, allChecked }: Props) {
+export default function WhmDispatchTable({ rows, variant, selected, onToggle, onToggleAll, allChecked, onManage }: Props) {
   if (!rows.length) {
     return (
       <p className="text-sm text-gray-500 py-6 text-center">
@@ -40,7 +41,7 @@ export default function WhmDispatchTable({ rows, variant, selected, onToggle, on
               />
             </th>
             <th className={th}>Order #</th>
-            <th className={th}>Mother WH ref</th>
+            <th className={th}>Styles</th>
             <th className={th}>Destination</th>
             <th className={th}>Stage</th>
             <th className={th}>Challan / vehicle</th>
@@ -85,6 +86,7 @@ export default function WhmDispatchTable({ rows, variant, selected, onToggle, on
                 <button
                   type="button"
                   className="inline-flex items-center px-2 py-1.5 text-[10px] font-semibold rounded border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 mr-1"
+                  onClick={() => onManage?.(order.id)}
                 >
                   View
                 </button>
@@ -92,6 +94,7 @@ export default function WhmDispatchTable({ rows, variant, selected, onToggle, on
                   <button
                     type="button"
                     className="inline-flex items-center gap-1 px-3 py-2 min-h-[32px] text-[11px] font-semibold rounded bg-violet-600 text-white hover:bg-violet-700"
+                    onClick={() => onManage?.(order.id)}
                   >
                     <i className="ri-truck-line" aria-hidden />
                     Manage
@@ -100,6 +103,7 @@ export default function WhmDispatchTable({ rows, variant, selected, onToggle, on
                   <button
                     type="button"
                     className="inline-flex items-center px-2 py-1.5 text-[10px] font-semibold rounded border border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
+                    onClick={() => onManage?.(order.id)}
                   >
                     Flow
                   </button>

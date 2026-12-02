@@ -19,6 +19,7 @@ export const getFirstAvailableRoute = (permissions: NavigationPermissions | null
     { path: '/catalog/items', key: 'Items' },
     { path: '/catalog/categories', key: 'Category' },
     { path: '/catalog/style-codes', key: 'Style codes' },
+    { path: '/catalog/style-code-pairs', key: 'Style codes' },
     { path: '/catalog/fabric', key: 'Fabric master' },
     { path: '/catalog/fabric-type', key: 'Fabric Type' },
     { path: '/catalog/fabric-color', key: 'Fabric Color' },

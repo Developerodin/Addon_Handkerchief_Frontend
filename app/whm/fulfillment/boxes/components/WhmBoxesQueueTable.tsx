@@ -14,9 +14,10 @@ type Props = {
   onToggle: (id: string) => void;
   onTogglePage: (allChecked: boolean) => void;
   allPageChecked: boolean;
+  onOpen?: (id: string) => void;
 };
 
-export default function WhmBoxesQueueTable({ rows, selected, onToggle, onTogglePage, allPageChecked }: Props) {
+export default function WhmBoxesQueueTable({ rows, selected, onToggle, onTogglePage, allPageChecked, onOpen }: Props) {
   if (!rows.length) {
     return <p className="text-sm text-gray-500 py-8 text-center">No orders awaiting scanning.</p>;
   }
@@ -36,7 +37,7 @@ export default function WhmBoxesQueueTable({ rows, selected, onToggle, onToggleP
               />
             </th>
             <th className={th}>Order #</th>
-            <th className={th}>Mother WH ref</th>
+            <th className={th}>Styles</th>
             <th className={th}>Destination</th>
             <th className={th}>Batch</th>
             <th className={th}>Stage</th>
@@ -68,12 +69,14 @@ export default function WhmBoxesQueueTable({ rows, selected, onToggle, onToggleP
                 <button
                   type="button"
                   className="inline-flex items-center px-2 py-1.5 text-[10px] font-semibold rounded border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 mr-1"
+                  onClick={() => onOpen?.(order.id)}
                 >
                   View
                 </button>
                 <button
                   type="button"
                   className="inline-flex items-center px-3 py-1.5 text-[11px] font-semibold rounded bg-violet-600 text-white hover:bg-violet-700"
+                  onClick={() => onOpen?.(order.id)}
                 >
                   {order.scanningInProgress ? 'Resume' : 'Start'}
                 </button>

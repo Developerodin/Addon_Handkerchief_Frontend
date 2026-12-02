@@ -1,9 +1,11 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import Seo from '@/shared/layout-components/seo/seo';
 import WhmDispatchTable from './components/WhmDispatchTable';
-import { MOCK_DISPATCH_ORDERS } from './mockDispatchOrders';
+import WhmManagePanel from '../../components/WhmManagePanel';
+import { listWhmOrders, type WhmOrder } from '@/shared/services/whmService';
+import type { WhmDispatchOrder } from './mockDispatchOrders';
 
 type DispatchTab = 'active' | 'shipped';
 
@@ -15,19 +17,42 @@ export default function WhmFulfillmentDispatchPage() {
   const [limit, setLimit] = useState(20);
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [rows, setRows] = useState<WhmDispatchOrder[]>([]);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalResults, setTotalResults] = useState(0);
+  const [manageId, setManageId] = useState<string | null>(null);
+  const [error, setError] = useState('');
 
-  const filtered = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    return MOCK_DISPATCH_ORDERS.filter((row) => {
-      if (row.tab !== tab) return false;
-      if (!needle) return true;
-      const blob = [row.orderNumber, row.motherWhRef, row.clientName, row.stage].join(' ').toLowerCase();
-      return blob.includes(needle);
+  const load = useCallback(async () => {
+    const flowStatus = tab === 'active'
+      ? 'billed,ready-to-dispatch,ready-for-pickup'
+      : 'dispatched,partial-dispatched,delivered';
+    const list = await listWhmOrders({
+      page,
+      limit,
+      q,
+      flowStatus,
+      ...(tab === 'shipped' ? { dispatchFrom: dateFrom || undefined, dispatchTo: dateTo || undefined } : { dateFrom: dateFrom || undefined, dateTo: dateTo || undefined }),
     });
-  }, [tab, q]);
+    setRows((list.results || []).map((order: WhmOrder) => ({
+      id: order.id,
+      orderNumber: order.orderNumber,
+      motherWhRef: order.lines.map((line) => line.styleCode).join(', '),
+      clientName: order.clientName,
+      stage: order.flowStatus,
+      challanVehicle: [order.dispatch?.vehicleDetails, order.dispatch?.courierName].filter(Boolean).join(' · '),
+      dispatchDate: order.dispatch?.dispatchDate,
+      tab,
+    })));
+    setTotalPages(list.totalPages || 1);
+    setTotalResults(list.totalResults || 0);
+  }, [tab, q, page, limit, dateFrom, dateTo]);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / limit));
-  const pageRows = filtered.slice((page - 1) * limit, page * limit);
+  useEffect(() => {
+    load().catch((err: Error) => setError(err.message));
+  }, [load]);
+
+  const pageRows = rows;
   const pageIds = pageRows.map((r) => r.id);
   const allChecked = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
 
@@ -55,6 +80,7 @@ export default function WhmFulfillmentDispatchPage() {
           </div>
           <button
             type="button"
+            onClick={() => load()}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-semibold rounded border border-gray-200 bg-white hover:bg-gray-50"
           >
             <i className="ri-refresh-line" aria-hidden />
@@ -180,11 +206,12 @@ export default function WhmFulfillmentDispatchPage() {
               });
             }}
             allChecked={allChecked}
+            onManage={setManageId}
           />
 
           <div className="pt-4 flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium text-[#495057]">
             <span>
-              Page {page} of {totalPages} ({filtered.length} order{filtered.length === 1 ? '' : 's'})
+              Page {page} of {totalPages} ({totalResults} order{totalResults === 1 ? '' : 's'})
             </span>
             <div className="flex gap-2">
               <button type="button" disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="disabled:opacity-30">
@@ -202,6 +229,8 @@ export default function WhmFulfillmentDispatchPage() {
           </div>
         </div>
       </div>
+      {error ? <p className="text-[11px] text-red-700" role="alert">{error}</p> : null}
+      <WhmManagePanel orderId={manageId} onClose={() => setManageId(null)} onChanged={() => load()} />
     </div>
   );
 }

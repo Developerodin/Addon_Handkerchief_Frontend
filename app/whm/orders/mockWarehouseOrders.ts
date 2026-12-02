@@ -10,7 +10,7 @@ export interface WhmWarehouseOrder {
   motherWhRef: string;
   clientName: string;
   billCode: string;
-  clientType: WhmClientType;
+  clientType: string;
   qty: number;
   singleRows: number;
   multiRows: number;
@@ -169,6 +169,15 @@ export const WHM_FLOW_STAGE_LABEL: Record<string, string> = {
   'sent-to-billing': 'Sent to billing',
   'ready-to-dispatch': 'Ready to dispatch',
   dispatched: 'Dispatched',
+  'picking-done': 'Picking done',
+  'barcode-in-progress': 'Barcode',
+  'sent-to-scanning': 'Sent to scanning',
+  'scanning-in-progress': 'Scanning',
+  'scanning-done': 'Scanning done',
+  'partial-dispatched': 'Partial dispatch',
+  'ready-for-pickup': 'Ready for pickup',
+  delivered: 'Delivered',
+  cancelled: 'Cancelled',
 };
 
 export function groupOrdersByDate(orders: WhmWarehouseOrder[]) {
@@ -178,9 +187,11 @@ export function groupOrdersByDate(orders: WhmWarehouseOrder[]) {
     if (!map.has(day)) map.set(day, []);
     map.get(day)!.push(order);
   }
-  return [...map.entries()]
-    .sort((a, b) => b[0].localeCompare(a[0]))
-    .map(([dateKey, rows]) => {
+  const grouped: { dateKey: string; orders: WhmWarehouseOrder[] }[] = [];
+  map.forEach((orders, dateKey) => grouped.push({ dateKey, orders }));
+  return grouped
+    .sort((a, b) => b.dateKey.localeCompare(a.dateKey))
+    .map(({ dateKey, orders: rows }) => {
       const date = new Date(`${dateKey}T12:00:00`);
       const label = date.toLocaleDateString('en-GB', {
         weekday: 'short',

@@ -176,6 +176,15 @@ export const FACTORY_SCREEN_KEYS = [
   'Packing & Dispatch / Dispatch',
   'Accounts / Invoices',
   'Reports',
+  'WHM / Stock',
+  'WHM / Inward',
+  'WHM / Orders',
+  'WHM / Requisitions',
+  'WHM / Pick and pack',
+  'WHM / Boxes',
+  'WHM / Dispatch',
+  'WHM / Billing',
+  'WHM / Returns',
   ...FABRIC_SCREEN_KEYS,
 ] as const;
 
@@ -268,6 +277,16 @@ export const FACTORY_ROUTES: Record<string, FactoryScreenKey> = {
   '/warehouse/dispatch': 'Packing & Dispatch / Dispatch',
   '/accounts/invoices': 'Accounts / Invoices',
   '/reports': 'Reports',
+  '/whm/stock-inward/stock': 'WHM / Stock',
+  '/whm/stock-inward/inward': 'WHM / Inward',
+  '/whm/clients': 'WHM / Orders',
+  '/whm/orders': 'WHM / Orders',
+  '/whm/requisitions': 'WHM / Requisitions',
+  '/whm/fulfillment/pick-pack': 'WHM / Pick and pack',
+  '/whm/fulfillment/boxes': 'WHM / Boxes',
+  '/whm/fulfillment/dispatch': 'WHM / Dispatch',
+  '/whm/billing': 'WHM / Billing',
+  '/whm/returns': 'WHM / Returns',
 };
 
 export interface NavigationPermissions extends Record<FactoryScreenKey, CrudPermissions> {
@@ -513,6 +532,7 @@ export const CATALOG_PATH_TO_MODULE: Record<string, CatalogModule> = {
   categories: 'Category',
   'style-codes': 'Style codes',
   'style-code-combos': 'Style codes',
+  'style-code-pairs': 'Style codes',
   fabric: 'Fabric master',
   'fabric-master': 'Fabric master',
   'fabric-lookups': 'Fabric master',

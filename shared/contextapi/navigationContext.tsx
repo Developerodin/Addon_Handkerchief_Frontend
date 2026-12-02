@@ -30,7 +30,7 @@ interface NavigationContextType {
 }
 
 const NavigationContext = createContext<NavigationContextType | undefined>(undefined);
-const CACHE_VERSION = '9';
+const CACHE_VERSION = '10';
 
 interface NavigationProviderProps {
   children: ReactNode;
@@ -100,7 +100,7 @@ export const NavigationProvider: React.FC<NavigationProviderProps> = ({ children
     if (path === '/checkpoints') {
       return true;
     }
-    if (path === '/whm' || path.startsWith('/whm/')) {
+    if (path === '/whm') {
       return true;
     }
     const factoryKey = Object.keys(FACTORY_ROUTES).find((route) => path === route || path.startsWith(`${route}/`));

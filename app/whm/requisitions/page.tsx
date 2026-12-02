@@ -1,29 +1,18 @@
 'use client';
 
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import Seo from '@/shared/layout-components/seo/seo';
 import WhmRequisitionCreateOrderModal from './components/WhmRequisitionCreateOrderModal';
 import WhmRequisitionListTable from './components/WhmRequisitionListTable';
 import {
-  DEMO_REQUISITION_TOTAL,
-  INITIAL_REQUISITION_ROWS,
   type WhmRequisitionPriority,
   type WhmRequisitionRow,
 } from './mockRequisitions';
-
-let nextTrimOrderSeq = 1;
-
-function nextTrimOrderNumber() {
-  const n = nextTrimOrderSeq;
-  nextTrimOrderSeq += 1;
-  return `TRO-2026-${String(n).padStart(4, '0')}`;
-}
+import { whmGet, whmPost } from '@/shared/services/whmService';
 
 export default function WhmRequisitionsPage() {
-  const [rows, setRows] = useState<WhmRequisitionRow[]>(() =>
-    INITIAL_REQUISITION_ROWS.map((r) => ({ ...r }))
-  );
+  const [rows, setRows] = useState<WhmRequisitionRow[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
@@ -33,7 +22,17 @@ export default function WhmRequisitionsPage() {
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [lastOrderNumber, setLastOrderNumber] = useState<string | null>(null);
   const [page, setPage] = useState(1);
+  const [error, setError] = useState('');
   const limit = 20;
+
+  const load = useCallback(async () => {
+    const list = await whmGet<WhmRequisitionRow[]>('/requisitions');
+    setRows(list || []);
+  }, []);
+
+  useEffect(() => {
+    load().catch((err: Error) => setError(err.message));
+  }, [load]);
 
   const filtered = useMemo(() => {
     const needle = searchTerm.trim().toLowerCase();
@@ -82,26 +81,19 @@ export default function WhmRequisitionsPage() {
     setCreateModalOpen(true);
   };
 
-  const updateOrder = () => {
+  const updateOrder = async () => {
     if (selectedIds.size === 0) return;
-    const orderNo = nextTrimOrderNumber();
-    const now = new Date().toISOString();
-    const ids = selectedIds;
-
-    setRows((prev) =>
-      prev.map((row) => {
-        if (!ids.has(row.id)) return row;
-        return {
-          ...row,
-          draftPoQuantity: row.qty,
-          workflowStage: 'order_created',
-          lastUpdated: now,
-        };
-      })
-    );
-    setLastOrderNumber(orderNo);
-    setSelectedIds(new Set());
-    setCreateModalOpen(false);
+    try {
+      const result = await whmPost<{ requisitionNumber: string }>('/requisitions/order', {
+        rawMaterialIds: Array.from(selectedIds),
+      });
+      setLastOrderNumber(result.requisitionNumber);
+      setSelectedIds(new Set());
+      setCreateModalOpen(false);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not create the packaging order');
+    }
   };
 
   return (
@@ -116,7 +108,7 @@ export default function WhmRequisitionsPage() {
             >
               <i className="ri-checkbox-circle-fill text-violet-600" aria-hidden />
               <span className="font-bold">Order created — {lastOrderNumber}</span>
-              <span className="text-violet-700">Selected materials moved to draft PO qty and status updated.</span>
+              <span className="text-violet-700">Packaging requisition saved. This does not open a fabric purchase order.</span>
               <button
                 type="button"
                 className="ml-auto text-violet-600 hover:text-violet-800 font-semibold"
@@ -126,13 +118,14 @@ export default function WhmRequisitionsPage() {
               </button>
             </div>
           ) : null}
+          {error ? <p className="mb-2 text-[11px] text-red-700" role="alert">{error}</p> : null}
 
           <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
             <div className="flex flex-wrap items-center gap-2">
               <div className="w-[3px] h-5 bg-purple-600 rounded-full" />
               <h1 className="text-sm font-bold text-gray-800">Requisition list</h1>
               <span className="bg-gray-100 text-gray-500 text-[10px] font-bold px-1.5 py-0.5 rounded shadow-sm">
-                {DEMO_REQUISITION_TOTAL}
+                {rows.length}
               </span>
               {selectedCount > 0 ? (
                 <span className="bg-violet-100 text-violet-800 text-[10px] font-bold px-1.5 py-0.5 rounded">
@@ -247,7 +240,7 @@ export default function WhmRequisitionsPage() {
         <div className="p-[10px] pt-4 flex flex-wrap items-center justify-between gap-4 border-t border-gray-100 bg-white">
           <p className="text-[11px] font-medium text-[#495057] tracking-tight">
             Page <span>{page}</span> of <span>{totalPages}</span>
-            <span className="ml-2 text-[10px] text-gray-400">(demo · {filtered.length} rows)</span>
+            <span className="ml-2 text-[10px] text-gray-400">({filtered.length} rows)</span>
           </p>
           <div className="flex items-center">
             <button

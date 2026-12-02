@@ -51,7 +51,7 @@ export default function WhmStockPage() {
               </Link>
               .
             </p>
-            <p className="text-gray-400 text-[10px]">Static placeholder until WHMS inventory APIs are connected.</p>
+            <p className="text-gray-400 text-[10px]">Movements are the stock log on each style row.</p>
           </div>
         )}
       </div>

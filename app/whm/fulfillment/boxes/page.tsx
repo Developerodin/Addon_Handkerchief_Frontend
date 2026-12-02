@@ -1,10 +1,12 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import Seo from '@/shared/layout-components/seo/seo';
 import WhmBoxesQueueTable from './components/WhmBoxesQueueTable';
 import WhmBoxesHistoryTable from './components/WhmBoxesHistoryTable';
-import { MOCK_BOX_HISTORY, MOCK_BOX_QUEUE } from './mockBoxesQueue';
+import WhmManagePanel from '../../components/WhmManagePanel';
+import { listWhmOrders, type WhmOrder } from '@/shared/services/whmService';
+import type { WhmBoxHistoryRow, WhmBoxQueueRow } from './mockBoxesQueue';
 
 type BoxesTab = 'active' | 'history';
 
@@ -17,23 +19,50 @@ export default function WhmFulfillmentBoxesPage() {
   const [limit, setLimit] = useState(20);
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [queue, setQueue] = useState<WhmBoxQueueRow[]>([]);
+  const [history, setHistory] = useState<WhmBoxHistoryRow[]>([]);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalResults, setTotalResults] = useState(0);
+  const [manageId, setManageId] = useState<string | null>(null);
+  const [error, setError] = useState('');
 
-  const sourceRows = tab === 'active' ? MOCK_BOX_QUEUE : MOCK_BOX_HISTORY;
+  const load = useCallback(async () => {
+    const flowStatus = tab === 'active'
+      ? 'sent-to-scanning,scanning-in-progress,scanning-done,sent-to-billing,billed,ready-to-dispatch'
+      : 'dispatched,partial-dispatched,delivered';
+    const list = await listWhmOrders({ page, limit, q, flowStatus });
+    if (tab === 'active') {
+      setQueue((list.results || []).map((order: WhmOrder) => ({
+        id: order.id,
+        orderNumber: order.orderNumber,
+        motherWhRef: order.lines.map((line) => line.styleCode).join(', '),
+        clientName: order.clientName,
+        batch: order.activeBatchId || '—',
+        stage: order.flowStatus,
+        scanner: '',
+        date: order.createdAt || new Date().toISOString(),
+        scanningInProgress: order.flowStatus === 'scanning-in-progress',
+        active: true,
+      })));
+    } else {
+      setHistory((list.results || []).map((order: WhmOrder) => ({
+        id: order.id,
+        orderNumber: order.orderNumber,
+        motherWhRef: order.lines.map((line) => line.styleCode).join(', '),
+        completedBy: order.dispatch?.courierName || '',
+        completedAt: order.dispatch?.dispatchDate || order.createdAt,
+        matchSummary: `${order.dispatch?.boxCount || 1} carton${(order.dispatch?.boxCount || 1) === 1 ? '' : 's'}`,
+      })));
+    }
+    setTotalPages(list.totalPages || 1);
+    setTotalResults(list.totalResults || 0);
+  }, [tab, page, limit, q]);
 
-  const filtered = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    if (!needle) return sourceRows;
-    return sourceRows.filter((row) => {
-      const blob =
-        'orderNumber' in row
-          ? [row.orderNumber, row.motherWhRef, 'clientName' in row ? row.clientName : ''].join(' ')
-          : [row.orderNumber, row.motherWhRef, row.completedBy].join(' ');
-      return blob.toLowerCase().includes(needle);
-    });
-  }, [sourceRows, q]);
+  useEffect(() => {
+    load().catch((err: Error) => setError(err.message));
+  }, [load]);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / limit));
-  const pageRows = filtered.slice((page - 1) * limit, page * limit);
+  const pageRows = tab === 'active' ? queue : history;
   const pageIds = pageRows.map((r) => r.id);
   const allPageChecked = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
 
@@ -76,6 +105,7 @@ export default function WhmFulfillmentBoxesPage() {
           </div>
           <button
             type="button"
+            onClick={() => load()}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-semibold rounded border border-gray-200 bg-white hover:bg-gray-50"
           >
             <i className="ri-refresh-line" aria-hidden />
@@ -147,7 +177,7 @@ export default function WhmFulfillmentBoxesPage() {
                 <i className="ri-file-excel-2-line text-sm" aria-hidden />
                 Download selected{selected.size ? ` (${selected.size})` : ''}
               </button>
-              <button type="button" disabled={filtered.length === 0} className={excelButtonClass}>
+              <button type="button" disabled={totalResults === 0} className={excelButtonClass}>
                 <i className="ri-file-excel-2-line text-sm" aria-hidden />
                 Download all
               </button>
@@ -156,15 +186,16 @@ export default function WhmFulfillmentBoxesPage() {
 
           {tab === 'active' ? (
             <WhmBoxesQueueTable
-              rows={pageRows as typeof MOCK_BOX_QUEUE}
+              rows={queue}
               selected={selected}
               onToggle={toggleSelected}
               onTogglePage={togglePage}
               allPageChecked={allPageChecked}
+              onOpen={setManageId}
             />
           ) : (
             <WhmBoxesHistoryTable
-              rows={pageRows as typeof MOCK_BOX_HISTORY}
+              rows={history}
               selected={selected}
               onToggle={toggleSelected}
               onTogglePage={togglePage}
@@ -174,7 +205,7 @@ export default function WhmFulfillmentBoxesPage() {
 
           <div className="pt-4 flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-500">
             <span>
-              Page {page} of {totalPages} ({filtered.length} {itemLabel})
+              Page {page} of {totalPages} ({totalResults} {itemLabel})
             </span>
             <div className="flex gap-2">
               <button
@@ -197,6 +228,8 @@ export default function WhmFulfillmentBoxesPage() {
           </div>
         </div>
       </div>
+      {error ? <p className="text-[11px] text-red-700" role="alert">{error}</p> : null}
+      <WhmManagePanel orderId={manageId} onClose={() => setManageId(null)} onChanged={() => load()} />
     </div>
   );
 }

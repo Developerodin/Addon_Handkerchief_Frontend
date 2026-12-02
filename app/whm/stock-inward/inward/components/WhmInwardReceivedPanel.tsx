@@ -1,131 +1,130 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import WhmInwardReceivedTable from './WhmInwardReceivedTable';
-import { DEMO_INWARD_TOTAL, MOCK_INWARD_ROWS } from '../mockInwardReceived';
+import { printWhmSheet } from '@/shared/utils/whmPrint';
+import { searchWhmStyles, whmGet, whmPatch, whmPost, type WhmInward, type WhmPage, type WhmStyleOption } from '@/shared/services/whmService';
 
-type SourceFilter = 'all' | 'factory' | 'qc_hold';
-type SortKey = 'receivedAtDesc' | 'receivedAtAsc';
+type Props = { fixedStatus?: string };
 
-export default function WhmInwardReceivedPanel() {
+/**
+ * Inward list. Pending lines are the upcoming queue. Accept credits stock once.
+ */
+export default function WhmInwardReceivedPanel({ fixedStatus }: Props) {
   const [search, setSearch] = useState('');
-  const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all');
-  const [sort, setSort] = useState<SortKey>('receivedAtDesc');
-  const [limit, setLimit] = useState(25);
+  const [source, setSource] = useState('');
   const [page, setPage] = useState(1);
+  const [rows, setRows] = useState<WhmInward[]>([]);
+  const [totalResults, setTotalResults] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [error, setError] = useState('');
+  const [styleQuery, setStyleQuery] = useState('');
+  const [styles, setStyles] = useState<WhmStyleOption[]>([]);
+  const [styleCodeId, setStyleCodeId] = useState('');
+  const [receivedQty, setReceivedQty] = useState(1);
+  const [inwardSource, setInwardSource] = useState<'production' | 'transfer'>('production');
+  const [productionOrderNumber, setProductionOrderNumber] = useState('');
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    let rows = MOCK_INWARD_ROWS.filter((r) => {
-      if (sourceFilter === 'factory' && r.source !== 'FACTORY') return false;
-      if (sourceFilter === 'qc_hold' && r.source !== 'QC_HOLD') return false;
-      if (!q) return true;
-      const blob = [r.productCode, r.sortNo, r.styleCode, r.design, r.source].join(' ').toLowerCase();
-      return blob.includes(q);
-    });
-    rows = [...rows].sort((a, b) => {
-      const ta = new Date(a.receivedAt).getTime();
-      const tb = new Date(b.receivedAt).getTime();
-      return sort === 'receivedAtDesc' ? tb - ta : ta - tb;
-    });
-    return rows;
-  }, [search, sourceFilter, sort]);
+  const load = useCallback(async () => {
+    const params = new URLSearchParams({ page: String(page), limit: '25', sortBy: 'createdAt:desc' });
+    if (fixedStatus) params.set('status', fixedStatus);
+    if (source) params.set('source', source);
+    if (search.trim()) params.set('q', search.trim());
+    const result = await whmGet<WhmPage<WhmInward>>(`/inward-receives?${params.toString()}`);
+    setRows(result.results || []);
+    setTotalResults(result.totalResults || 0);
+    setTotalPages(result.totalPages || 1);
+  }, [page, fixedStatus, source, search]);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / limit));
-  const pageRows = filtered.slice((page - 1) * limit, page * limit);
+  useEffect(() => {
+    load().catch((err: Error) => setError(err.message));
+  }, [load]);
+
+  useEffect(() => {
+    if (styleQuery.trim().length < 1) return;
+    const handle = window.setTimeout(() => {
+      searchWhmStyles(styleQuery.trim()).then((result) => setStyles(result.results || [])).catch((err: Error) => setError(err.message));
+    }, 250);
+    return () => window.clearTimeout(handle);
+  }, [styleQuery]);
+
+  const create = async () => {
+    setError('');
+    try {
+      await whmPost('/inward-receives', { styleCodeId, receivedQty, source: inwardSource, productionOrderNumber });
+      setStyleCodeId('');
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not receive');
+    }
+  };
+
+  /**
+   * Moves an inward line to a new status (accept credits stock once).
+   */
+  const setStatus = async (row: WhmInward, status: WhmInward['status']) => {
+    try {
+      await whmPatch(`/inward-receives/${row.id}`, { status });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : `Could not set ${status}`);
+    }
+  };
+
+  const accept = async (row: WhmInward) => setStatus(row, 'accepted');
+
+  const note = async (row: WhmInward) => {
+    const payload = await whmGet<{ inwardNumber: string; styleCode: string; eanCode: string; brand: string; pack: string; receivedQty: number; source: string; productionOrderNumber: string }>(`/inward-receives/${row.id}/note`);
+    printWhmSheet(`Inward ${payload.inwardNumber}`, [
+      payload.styleCode,
+      payload.eanCode,
+      payload.brand,
+      payload.pack,
+      `${payload.receivedQty} pcs`,
+      payload.source,
+      payload.productionOrderNumber,
+    ]);
+  };
 
   return (
-  <>
-      <div className="p-[10px] flex flex-wrap items-center gap-2 border-b border-gray-300 bg-white">
-        <button
-          type="button"
-          className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-bold rounded bg-teal-600 text-white hover:bg-teal-700 shadow-sm"
-        >
-          <i className="ri-barcode-line text-xs" aria-hidden />
-          Receive from factory
-        </button>
-        <button
-          type="button"
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-gray-300 text-[#495057] text-[11px] font-bold rounded hover:bg-gray-50"
-        >
-          <i className="ri-refresh-line text-xs" aria-hidden />
-          Refresh
-        </button>
-        <div className="relative flex-1 min-w-[140px] max-w-[240px]">
-          <i className="ri-search-line absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-xs" aria-hidden />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPage(1);
-            }}
-            placeholder="Product, sort no, style…"
-            className="bg-white border border-gray-300 pl-8 pr-3 py-1.5 text-[11px] rounded w-full placeholder:text-gray-500 focus:ring-1 focus:ring-teal-400 focus:border-teal-500"
-          />
-        </div>
-        <select
-          value={sourceFilter}
-          onChange={(e) => {
-            setSourceFilter(e.target.value as SourceFilter);
-            setPage(1);
-          }}
-          className="bg-white border border-gray-300 text-[#495057] text-[11px] font-medium rounded px-2 py-1.5"
-        >
-          <option value="all">All sources</option>
-          <option value="factory">Factory FG</option>
-          <option value="qc_hold">QC hold</option>
+    <>
+      <div className="p-[10px] flex flex-wrap items-end gap-2 border-b border-gray-200">
+        <input className="border border-gray-200 rounded px-2 py-1.5 text-[11px] w-36" placeholder="Find style" value={styleQuery} onChange={(e) => setStyleQuery(e.target.value)} aria-label="Find style to receive" />
+        <select className="border border-gray-200 rounded px-2 py-1.5 text-[11px]" value={styleCodeId} onChange={(e) => setStyleCodeId(e.target.value)} aria-label="Style to receive">
+          <option value="">Style</option>
+          {styles.map((style) => <option key={style.id} value={style.id}>{style.styleCode}</option>)}
         </select>
-        <select
-          value={sort}
-          onChange={(e) => setSort(e.target.value as SortKey)}
-          className="bg-white border border-gray-300 text-[#495057] text-[11px] font-medium rounded px-2 py-1.5"
-        >
-          <option value="receivedAtDesc">Received date, newest</option>
-          <option value="receivedAtAsc">Received date, oldest</option>
+        <input type="number" min={1} className="border border-gray-200 rounded px-2 py-1.5 text-[11px] w-20" value={receivedQty} onChange={(e) => setReceivedQty(Number(e.target.value))} aria-label="Received pieces" />
+        <select className="border border-gray-200 rounded px-2 py-1.5 text-[11px]" value={inwardSource} onChange={(e) => setInwardSource(e.target.value as 'production' | 'transfer')} aria-label="Inward source">
+          <option value="production">Production</option>
+          <option value="transfer">Transfer</option>
         </select>
-        <select
-          value={limit}
-          onChange={(e) => {
-            setLimit(Number(e.target.value));
-            setPage(1);
-          }}
-          className="bg-white border border-gray-300 text-[#495057] text-[11px] font-medium rounded px-3 py-1.5"
-        >
-          <option value={10}>10 / page</option>
-          <option value={25}>25 / page</option>
-          <option value={50}>50 / page</option>
-          <option value={100}>100 / page</option>
-        </select>
-        <span className="text-[11px] font-medium text-gray-600 ml-auto">
-          {DEMO_INWARD_TOTAL} rows
-        </span>
+        <input className="border border-gray-200 rounded px-2 py-1.5 text-[11px] w-28" placeholder="Order no" value={productionOrderNumber} onChange={(e) => setProductionOrderNumber(e.target.value)} aria-label="Production order number" />
+        <button type="button" className="px-3 py-1.5 text-[11px] font-bold rounded bg-teal-600 text-white" onClick={create}>Receive</button>
+        <button type="button" className="px-3 py-1.5 text-[11px] font-bold rounded border border-gray-200" onClick={() => load()}>Refresh</button>
+        <input className="border border-gray-200 rounded px-2 py-1.5 text-[11px]" placeholder="Search" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} aria-label="Search inward" />
+        {!fixedStatus ? (
+          <select className="border border-gray-200 rounded px-2 py-1.5 text-[11px]" value={source} onChange={(e) => { setSource(e.target.value); setPage(1); }} aria-label="Source filter">
+            <option value="">All sources</option>
+            <option value="production">Production</option>
+            <option value="transfer">Transfer</option>
+          </select>
+        ) : null}
+        <span className="text-[11px] text-gray-600 ml-auto">{totalResults} rows</span>
       </div>
-
-      <div className="border border-gray-300 border-t-0 rounded-b overflow-hidden bg-white">
-        <WhmInwardReceivedTable rows={pageRows} />
-        <div className="p-[10px] flex flex-wrap items-center justify-between gap-2 border-t border-gray-200">
-          <span className="text-[10px] text-gray-400">
-            Page {page} of {totalPages} · showing {pageRows.length} of {filtered.length} in demo set
-          </span>
-          <div className="flex gap-1">
-            <button
-              type="button"
-              disabled={page <= 1}
-              onClick={() => setPage((p) => p - 1)}
-              className="px-2 py-1 text-[11px] font-bold text-gray-500 disabled:opacity-40"
-            >
-              Prev
-            </button>
-            <button
-              type="button"
-              disabled={page >= totalPages}
-              onClick={() => setPage((p) => p + 1)}
-              className="px-2 py-1 text-[11px] font-bold text-gray-500 disabled:opacity-40"
-            >
-              Next
-            </button>
-          </div>
+      {error ? <p className="px-[10px] py-2 text-[11px] text-red-700" role="alert">{error}</p> : null}
+      <WhmInwardReceivedTable
+        rows={rows}
+        onAccept={accept}
+        onHold={(row) => setStatus(row, 'onhold')}
+        onReject={(row) => setStatus(row, 'rejected')}
+        onNote={(row) => note(row).catch((err: Error) => setError(err.message))}
+      />
+      <div className="p-3 flex justify-between text-[11px] border-t border-gray-100">
+        <span>Page {page} of {totalPages}</span>
+        <div className="flex gap-2">
+          <button type="button" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Prev</button>
+          <button type="button" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>Next</button>
         </div>
       </div>
     </>
