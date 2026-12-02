@@ -100,8 +100,14 @@ export const NavigationProvider: React.FC<NavigationProviderProps> = ({ children
     if (path === '/checkpoints') {
       return true;
     }
-    if (path === '/whm') {
-      return true;
+    if (path === '/whm' || path.startsWith('/whm/')) {
+      const whmKeys = Object.entries(FACTORY_ROUTES).filter(([route]) => route.startsWith('/whm'));
+      if (path === '/whm') {
+        return whmKeys.some(([, key]) => hasCrudPermission(key, 'read'));
+      }
+      const match = whmKeys.find(([route]) => path === route || path.startsWith(`${route}/`));
+      if (match) return hasCrudPermission(match[1], 'read');
+      return whmKeys.some(([, key]) => hasCrudPermission(key, 'read'));
     }
     const factoryKey = Object.keys(FACTORY_ROUTES).find((route) => path === route || path.startsWith(`${route}/`));
     if (factoryKey) {

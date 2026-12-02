@@ -97,6 +97,21 @@ const SIDEBAR_SECTIONS: { title: string; icon: string; rows: { key: TopKey; labe
     icon: 'ri-bill-line',
     rows: [{ key: 'Accounts / Invoices', label: 'Invoices' }],
   },
+  {
+    title: 'WHM',
+    icon: 'ri-buildings-line',
+    rows: [
+      { key: 'WHM / Orders', label: 'Orders / Clients' },
+      { key: 'WHM / Requisitions', label: 'Requisition list' },
+      { key: 'WHM / Stock', label: 'Stock' },
+      { key: 'WHM / Inward', label: 'Inward' },
+      { key: 'WHM / Pick and pack', label: 'Pick and pack' },
+      { key: 'WHM / Boxes', label: 'Boxes' },
+      { key: 'WHM / Dispatch', label: 'Dispatch' },
+      { key: 'WHM / Billing', label: 'Billing' },
+      { key: 'WHM / Returns', label: 'Returns' },
+    ],
+  },
 ];
 
 const FABRIC_GROUPS: { title: string; rows: { key: FactoryScreenKey; label: string }[] }[] = [
