@@ -522,6 +522,7 @@ export function cartonPayload(row: PackingCarton) {
     batch: row.batch,
     finishWidth: Number(row.finishWidth) || 0,
     lotNumber: row.lotNumber,
+    lineId: row.lineId || '',
     size: row.size,
     extras: row.extras || [],
   };

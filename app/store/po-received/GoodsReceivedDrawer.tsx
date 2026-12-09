@@ -18,6 +18,7 @@ import {
   orderTotal,
   receivedForLine,
 } from './goodsReceivedModel';
+import { lotsFromPacklists } from './lotsFromPacklist';
 
 const cell = 'border border-gray-300 px-2 py-1.5 text-left text-[10px] font-bold uppercase tracking-wider text-gray-700';
 
@@ -38,12 +39,15 @@ export function GoodsReceivedDrawer({
   const [cutoffs, setCutoffs] = useState<Array<{ fabricId: string; approved: boolean }>>([]);
   const [saving, setSaving] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [fromPacklist, setFromPacklist] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (!order) return undefined;
     let cancelled = false;
+    const savedLots = (order.receivedLots || []).length > 0;
     setLots(draftsFromLots(order.receivedLots));
+    setFromPacklist(false);
     setError('');
     setConfirming(false);
     Promise.all([
@@ -52,8 +56,14 @@ export function GoodsReceivedDrawer({
     ])
       .then(([packs, lotPage]) => {
         if (cancelled) return;
-        setPacklists(packs.results || []);
+        const rows = packs.results || [];
+        setPacklists(rows);
         setCutoffs(lotPage.results?.[0]?.cutoffs || []);
+        if (savedLots) return;
+        const built = lotsFromPacklists(rows, order.lines || []);
+        if (!built.length) return;
+        setLots(built);
+        setFromPacklist(true);
       })
       .catch((err) => {
         if (cancelled) return;
@@ -69,7 +79,7 @@ export function GoodsReceivedDrawer({
   if (!order) return null;
 
   const save = async () => {
-    const issue = goodsLotsError(lots);
+    const issue = goodsLotsError(lots, order.lines || []);
     if (issue) {
       setError(issue);
       toast.error(issue);
@@ -77,6 +87,7 @@ export function GoodsReceivedDrawer({
       return;
     }
     if (!confirming) {
+      setError('');
       setConfirming(true);
       return;
     }
@@ -163,8 +174,15 @@ export function GoodsReceivedDrawer({
             )) : <p className="text-xs text-gray-500">No packlist on this order yet.</p>}
           </section>
           <div className="flex items-center justify-between">
-            <h3 className="text-xs font-semibold text-gray-700">Received Lot Details</h3>
-            <button type="button" className="rounded bg-gray-700 px-3 py-1.5 text-[11px] font-bold text-white" onClick={() => setLots((rows) => [emptyGoodsLot(), ...rows])}>
+            <div>
+              <h3 className="text-xs font-semibold text-gray-700">Received Lot Details</h3>
+              {fromPacklist ? (
+                <p className="mt-0.5 text-[11px] text-gray-600" role="status">
+                  Lot number, fabrics, metres, rolls, and weight came from the packlist. Check them, change net if the scale differs, then confirm.
+                </p>
+              ) : null}
+            </div>
+            <button type="button" className="rounded bg-gray-700 px-3 py-1.5 text-[11px] font-bold text-white" onClick={() => setLots((rows) => [...rows, emptyGoodsLot()])}>
               Add Lot
             </button>
           </div>

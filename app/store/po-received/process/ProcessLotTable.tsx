@@ -25,17 +25,25 @@ function receivedComplete(roll: RollRow): boolean {
 
 /**
  * Net kilograms from gross minus the supplier tear weight.
- * A blank gross, or a supplier with no tear weight, stays blank so the cell is not typed.
+ * A missing tear weight is 0, so net equals gross and the roll can be completed.
  * @param gross - Gross weight as typed or stored
  * @param tearKg - Supplier tear weight in kilograms
  */
 export function netFromGross(gross: string, tearKg: number | null): string {
-  if (tearKg == null || !Number.isFinite(tearKg)) return '';
+  const tear = tearKg == null || !Number.isFinite(tearKg) ? 0 : tearKg;
   const trimmed = gross.trim();
   if (!trimmed) return '';
   const grossN = Number(trimmed);
   if (!Number.isFinite(grossN) || grossN <= 0) return '';
-  return String(Math.round((grossN - tearKg) * 1000) / 1000);
+  return String(Math.round((grossN - tear) * 1000) / 1000);
+}
+
+/**
+ * Compact kilogram or metre figure for the lot balance line.
+ * @param value - Quantity to show
+ */
+function formatMeasure(value: number): string {
+  return value.toLocaleString('en-IN', { maximumFractionDigits: 3 });
 }
 
 /**
@@ -86,6 +94,7 @@ export function ProcessLotTable({
   rolls,
   lines,
   tearWeight,
+  expected,
   activeId,
   scrollKey,
   printing,
@@ -97,6 +106,8 @@ export function ProcessLotTable({
   rolls: RollRow[];
   lines: PurchaseOrderLine[];
   tearWeight: number | null;
+  /** Gross, net, and metres recorded when this lot was received. */
+  expected: { gross: number; net: number; meters: number } | null;
   activeId: string;
   scrollKey: string;
   printing: boolean;
@@ -105,18 +116,49 @@ export function ProcessLotTable({
   onScanFocus: () => void;
 }) {
   const weighed = rolls.filter((roll) => receivedComplete(roll)).length;
+  const enteredGross = rolls.reduce((sum, roll) => sum + (Number(roll.grossWeight) || 0), 0);
+  const enteredNet = rolls.reduce((sum, roll) => sum + (Number(roll.netWeight) || 0), 0);
+  const enteredMeters = rolls.reduce((sum, roll) => sum + (Number(roll.qtyMeters) || 0), 0);
+  const near = (left: number, right: number) => Math.abs(left - right) < 0.05;
+  const done = rolls.length > 0 && weighed === rolls.length;
+  const grossOk = Boolean(expected && near(enteredGross, expected.gross));
+  const metersOk = Boolean(expected && near(enteredMeters, expected.meters));
+  // Lot net is one weighing of the whole lot. Each roll subtracts tear on its own, so roll nets are not compared to it.
+  const balanced = Boolean(expected && done && grossOk && metersOk);
+  const gap = (label: string, entered: number, target: number, unit: string) => {
+    const diff = entered - target;
+    if (Math.abs(diff) < 0.05) return '';
+    return `${label} is ${formatMeasure(Math.abs(diff))} ${unit} ${diff > 0 ? 'over' : 'under'} the lot`;
+  };
+  const off = expected ? [gap('gross', enteredGross, expected.gross, 'kg'), gap('metres', enteredMeters, expected.meters, 'm')].filter(Boolean).join(', ') : '';
+  const followUp = balanced
+    ? 'Gross and metres match this lot.'
+    : done && off
+      ? `Every roll is weighed. ${off}.`
+      : 'Scan each roll, type gross, press Enter, type metres, press Enter.';
+  const tearNote = tearWeight == null || tearWeight === 0
+    ? 'No tear weight on this supplier, so net equals gross.'
+    : `Net on each roll is gross minus ${tearWeight} kg. The lot net is one weighing of the whole lot, so roll nets will not add up to it.`;
 
   return (
     <section className="overflow-hidden rounded border border-gray-200 bg-white">
-      <div className="flex items-center justify-between gap-3 border-b border-gray-200 px-4 py-3">
-        <div className="flex items-center gap-2">
-          <h3 className="text-xs font-semibold text-gray-800">Lot number: {lotNumber}</h3>
-          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
-            <i className="ri-check-line" aria-hidden />
-            Accepted
-          </span>
-          <span className="text-[10px] text-gray-500">({rolls.length} roll{rolls.length === 1 ? '' : 's'})</span>
-          <span className="text-[10px] text-gray-400">{weighed}/{rolls.length} complete</span>
+      <div className="flex items-start justify-between gap-3 border-b border-gray-200 px-4 py-3">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-xs font-semibold text-gray-800">Lot number: {lotNumber}</h3>
+            <span className="text-[10px] text-gray-500">{rolls.length} roll{rolls.length === 1 ? '' : 's'}</span>
+            <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${balanced ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>
+              {weighed}/{rolls.length} weighed
+            </span>
+          </div>
+          {expected ? (
+            <p className={`mt-1 text-[11px] leading-relaxed ${balanced ? 'text-emerald-800' : 'text-gray-600'}`} role="status">
+              Lot received {formatMeasure(expected.gross)} kg gross, {formatMeasure(expected.net)} kg net, {formatMeasure(expected.meters)} m.
+              {' '}Entered {formatMeasure(enteredGross)} kg gross, {formatMeasure(enteredNet)} kg net, {formatMeasure(enteredMeters)} m.
+              {' '}{followUp}
+            </p>
+          ) : null}
+          <p className="mt-0.5 text-[11px] text-gray-500">{tearNote}</p>
         </div>
         <div className="flex items-center gap-1.5">
           <button
@@ -199,7 +241,9 @@ function RollRowView({
   const [saving, setSaving] = useState(false);
   const locked = !rollEditable(roll);
   const done = receivedComplete(roll);
-  const net = netFromGross(active && !locked ? gross : String(roll.grossWeight ?? ''), tearWeight);
+  const net = active && !locked
+    ? netFromGross(gross, tearWeight)
+    : (Number(roll.netWeight) > 0 ? String(roll.netWeight) : netFromGross(String(roll.grossWeight ?? ''), tearWeight));
 
   useEffect(() => {
     setGross(String(roll.grossWeight ?? ''));
@@ -221,10 +265,18 @@ function RollRowView({
 
   /**
    * Persists gross, the calculated net, and meters on the active row.
+   * A blur with empty fields stays quiet so scanning the next roll does not toast.
+   * @param quiet - Skip the missing-value toast
    */
-  const save = async (): Promise<boolean> => {
+  const save = async (quiet = false): Promise<boolean> => {
     if (locked) return false;
-    if (net !== '' && Number(net) < 0) {
+    const grossN = Number(gross);
+    const metersN = Number(meters);
+    if (!(grossN > 0) || !(metersN > 0)) {
+      if (!quiet) toast.error(`${roll.rollCode || 'Roll'}: enter gross weight and metres`);
+      return false;
+    }
+    if (net === '' || !(Number(net) > 0)) {
       toast.error('Gross weight is below the supplier tear weight');
       return false;
     }
@@ -261,7 +313,7 @@ function RollRowView({
       focusWeightField(metersRef.current);
       return;
     }
-    void save().then((ok) => {
+    void save(false).then((ok) => {
       if (!ok) {
         skipBlurSave.current = false;
         focusWeightField(metersRef.current);
@@ -279,7 +331,7 @@ function RollRowView({
       skipBlurSave.current = false;
       return;
     }
-    void save();
+    void save(true);
   };
 
   return (

@@ -90,7 +90,7 @@ export default function ProcessOrderPage() {
     let cancelled = false;
     Promise.all([
       factoryRequest<PurchaseOrderRow>(`/store/purchase-orders/${orderId}`),
-      factoryRequest<PageResult<RollRow>>(`/store/rolls?poId=${orderId}&limit=100`),
+      factoryRequest<PageResult<RollRow>>(`/store/rolls?poId=${orderId}&limit=500`),
     ])
       .then(([po, page]) => {
         if (cancelled) return;
@@ -301,6 +301,7 @@ export default function ProcessOrderPage() {
 
         <section className="space-y-4">
           <h2 className="text-sm font-semibold text-gray-800">Rolls ({rolls.length})</h2>
+          <p className="text-xs text-gray-600">Scan a roll, type gross weight, press Enter, type metres, press Enter. Repeat for every roll on every lot. A roll stays pending until gross, net, and metres are all above zero.</p>
           <label className="block text-[10px] font-bold uppercase tracking-wide text-gray-500" htmlFor="roll-scan">Scan barcode</label>
           <input
             id="roll-scan"
@@ -313,21 +314,26 @@ export default function ProcessOrderPage() {
             onChange={(event) => setScan(event.target.value)}
             onKeyDown={onScan}
           />
-          {groups.length ? groups.map(([lotNumber, rows]) => (
-            <ProcessLotTable
-              key={lotNumber}
-              lotNumber={lotNumber}
-              rolls={rows}
-              lines={order?.lines || []}
-              tearWeight={typeof order?.supplierTearWeight === 'number' ? order.supplierTearWeight : null}
-              activeId={activeId}
-              scrollKey={scrollKey}
-              printing={false}
-              onSaved={(saved) => setRolls((current) => current.map((row) => (row.id === saved.id ? { ...row, ...saved } : row)))}
-              onPrint={() => setPickRolls(rows)}
-              onScanFocus={focusScan}
-            />
-          )) : <p className="text-sm text-gray-500">No roll barcodes yet. Use Process on the PO received list.</p>}
+          {groups.length ? groups.map(([lotNumber, rows]) => {
+            const received = (order?.receivedLots || []).find((lot) => lot.lotNumber === lotNumber);
+            const meters = (received?.lines || []).reduce((sum, line) => sum + (Number(line.receivedQuantity) || 0), 0);
+            return (
+              <ProcessLotTable
+                key={lotNumber}
+                lotNumber={lotNumber}
+                rolls={rows}
+                lines={order?.lines || []}
+                tearWeight={typeof order?.supplierTearWeight === 'number' ? order.supplierTearWeight : null}
+                expected={received ? { gross: Number(received.grossWeight) || 0, net: Number(received.netWeight) || 0, meters } : null}
+                activeId={activeId}
+                scrollKey={scrollKey}
+                printing={false}
+                onSaved={(saved) => setRolls((current) => current.map((row) => (row.id === saved.id ? { ...row, ...saved } : row)))}
+                onPrint={() => setPickRolls(rows)}
+                onScanFocus={focusScan}
+              />
+            );
+          }) : <p className="text-sm text-gray-500">No roll barcodes yet. Use Process on the PO received list.</p>}
         </section>
       </div>
       </div>

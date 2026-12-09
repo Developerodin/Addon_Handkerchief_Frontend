@@ -22,15 +22,26 @@ function formatMeasure(value: number): string {
 }
 
 /**
- * Summary cell. `amount` matches the PO received list: total, received, ordered, pending.
+ * Qty × rate, plus GST. Same figure on All PO, PO received, Fabric QC, and the process screen.
+ * @param lines Purchase order fabric lines
+ */
+function amountWithGst(lines: PurchaseOrderLine[]): number {
+  return lines.reduce((sum, line) => {
+    const sub = (line.quantity || 0) * (line.rate || 0);
+    return sum + sub + (sub * (line.gstPercent || 0)) / 100;
+  }, 0);
+}
+
+/**
+ * Summary cell. `amount` is the PO received and Fabric QC list: total, received, ordered, pending.
  */
 export function PurchaseOrderSummary({ order, variant = 'rate' }: { order: PurchaseOrderRow; variant?: 'rate' | 'amount' }) {
   const lines = order.lines || [];
   const ordered = quantityByUnit(lines);
   const unit = ordered.length === 1 ? ordered[0][0] : '';
   const orderedQty = lines.reduce((sum, line) => sum + (line.quantity || 0), 0);
+  const total = amountWithGst(lines);
   if (variant === 'amount') {
-    const total = lines.reduce((sum, line) => sum + (line.quantity || 0) * (line.rate || 0), 0);
     const received = order.goodsReceivedQuantity || 0;
     const pending = Math.max(0, orderedQty - received);
     const suffix = unit ? ` ${unit}` : '';
@@ -43,10 +54,6 @@ export function PurchaseOrderSummary({ order, variant = 'rate' }: { order: Purch
       </div>
     );
   }
-  const total = lines.reduce((sum, line) => {
-    const sub = (line.quantity || 0) * (line.rate || 0);
-    return sum + sub + (sub * (line.gstPercent || 0)) / 100;
-  }, 0);
   const received = order.goodsReceivedQuantity || 0;
   const pending = Math.max(0, orderedQty - received);
   const suffix = unit ? ` ${unit}` : '';
