@@ -12,6 +12,7 @@ import { orderStatusLabel } from './orderLabels';
 import {
   applyItem,
   DraftLine,
+  DraftIssue,
   duplicateCodes,
   emptyLine,
   hydrateLine,
@@ -39,6 +40,7 @@ export function OrderForm({ orderId }: { orderId?: string }) {
   const [lines, setLines] = useState<DraftLine[]>([emptyLine()]);
   const [picker, setPicker] = useState<number | null>(null);
   const [error, setError] = useState('');
+  const [issue, setIssue] = useState<DraftIssue | null>(null);
   const [loading, setLoading] = useState(false);
   const [preview, setPreview] = useState<ReleasePreviewLine[] | null>(null);
   const locked = Boolean(orderId) && status !== 'pending';
@@ -83,16 +85,28 @@ export function OrderForm({ orderId }: { orderId?: string }) {
   });
 
   /**
+   * Shows the field-level block and skips the request.
+   */
+  const blockSave = (next: DraftIssue) => {
+    setError(next.message);
+    setIssue(next.message ? next : null);
+  };
+
+  /**
    * Writes the draft, then opens the edit page so release is a second step.
    */
   const save = async () => {
-    setLoading(true);
     setError('');
-    try {
-      if (!locked) {
-        const invalid = validateDraft(lines);
-        if (invalid) throw new Error(invalid);
+    if (!locked) {
+      const invalid = validateDraft(lines);
+      if (invalid.message) {
+        blockSave(invalid);
+        return;
       }
+    }
+    setIssue(null);
+    setLoading(true);
+    try {
       if (orderId) {
         await factoryRequest(`/production/orders/${orderId}`, { method: 'PATCH', body: JSON.stringify(payload()) });
         router.push('/production/orders');
@@ -115,11 +129,15 @@ export function OrderForm({ orderId }: { orderId?: string }) {
    */
   const openRelease = async () => {
     if (!orderId) return;
-    setLoading(true);
     setError('');
+    const invalid = validateDraft(lines);
+    if (invalid.message) {
+      blockSave(invalid);
+      return;
+    }
+    setIssue(null);
+    setLoading(true);
     try {
-      const invalid = validateDraft(lines);
-      if (invalid) throw new Error(invalid);
       await factoryRequest(`/production/orders/${orderId}`, { method: 'PATCH', body: JSON.stringify(payload()) });
       const data = await factoryRequest<{ lines: ReleasePreviewLine[] }>(`/production/orders/${orderId}/release`, {
         method: 'POST',
@@ -174,12 +192,6 @@ export function OrderForm({ orderId }: { orderId?: string }) {
             <div className="flex items-center gap-2">
               <div className="h-5 w-[3px] rounded-full bg-purple-600" />
               <h1 className="text-sm font-bold text-gray-800">{orderId ? 'Edit Production Order' : 'Add Production Order'}</h1>
-              <span
-                className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#1f1235] text-[10px] font-bold text-white"
-                title="Order number, priority, and one row per article. Release pins the revision."
-              >
-                i
-              </span>
             </div>
             <Link
               href="/production/orders"
@@ -188,6 +200,10 @@ export function OrderForm({ orderId }: { orderId?: string }) {
               <i className="ri-arrow-left-line text-xs" aria-hidden /> Back
             </Link>
           </div>
+          <p className="mt-2 max-w-3xl text-[11px] font-medium leading-5 text-gray-600">
+            Search an article, enter a whole-piece quantity, then save the draft. Grey fields stay off until an article is picked.
+            Release is the next screen and pins the revision. It does not happen on this save.
+          </p>
         </div>
 
         {orderId ? (
@@ -265,10 +281,19 @@ export function OrderForm({ orderId }: { orderId?: string }) {
             lines={lines.map((line) => ({ ...line, metres: metresPreview(line) }))}
             locked={locked}
             pickLocked={articleLocked}
+            issue={issue}
             onAdd={() => setLines((current) => [...current, emptyLine()])}
             onPick={setPicker}
-            onChange={(index, patch) => updateLine(setLines, index, patch)}
-            onRemove={(key) => setLines((current) => current.filter((row) => row.key !== key))}
+            onChange={(index, patch) => {
+              setError('');
+              setIssue(null);
+              updateLine(setLines, index, patch);
+            }}
+            onRemove={(key) => {
+              setError('');
+              setIssue(null);
+              setLines((current) => current.filter((row) => row.key !== key));
+            }}
           />
           <OrderBomPanel lines={lines} />
           {repeated.length ? (
@@ -340,6 +365,8 @@ export function OrderForm({ orderId }: { orderId?: string }) {
         onClose={() => setPicker(null)}
         onSelect={(item) => {
           if (picker === null) return;
+          setError('');
+          setIssue(null);
           applyItem(setLines, picker, item.id).catch((err: unknown) =>
             setError(err instanceof Error ? err.message : 'Could not load the item')
           );

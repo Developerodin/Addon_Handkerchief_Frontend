@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import Seo from '@/shared/layout-components/seo/seo';
 import RequireCrudPermission from '@/shared/components/auth/RequireCrudPermission';
 import { factoryRequest } from '@/shared/services/factoryApi';
+import { ScanToOpen } from '../shared/ScanToOpen';
 import { CutJobDrawer } from './CutJobDrawer';
 import { PieceTable } from './PieceTable';
 import type { QueueTab } from '../shared/QueueTabs';
@@ -12,8 +13,8 @@ import { BundleRow, CutPieceRow, SinglePieceBoard } from './types';
 const TILES = [
   ['waiting', 'Pieces waiting', 'border-amber-200 bg-amber-50 text-amber-700'],
   ['onTable', 'On the table', 'border-sky-100 bg-sky-50 text-sky-700'],
-  ['openQty', 'Open bundle', 'border-purple-100 bg-purple-50 text-purple-700'],
-  ['closedToday', 'Bundles closed today', 'border-emerald-100 bg-emerald-50 text-emerald-700'],
+  ['openQty', 'Pcs in the open bundle', 'border-purple-100 bg-purple-50 text-purple-700'],
+  ['closedToday', 'Bundles sealed today', 'border-emerald-100 bg-emerald-50 text-emerald-700'],
 ] as const;
 
 const EMPTY_COUNTS = { waiting: 0, onTable: 0, openQty: 0, closedToday: 0 };
@@ -68,7 +69,7 @@ export default function SinglePiecePage() {
     const needle = code.trim().toLowerCase();
     const match = [...board.results, ...board.active].find((row) => row.barcode.toLowerCase() === needle);
     if (!match) {
-      setError('This piece is not on a rack for single piece cutting');
+      setError('That piece is not waiting for single piece cutting. Finish vertical hemming and put it on a pieces rack first.');
       return;
     }
     setPlaceBundle(null);
@@ -106,31 +107,21 @@ export default function SinglePiecePage() {
                 </div>
               ))}
             </div>
-            <form
-              className="mb-4 flex flex-wrap items-center gap-2"
-              onSubmit={(event) => {
-                event.preventDefault();
-                openScanned(scan);
+            <ScanToOpen
+              id="spScan"
+              label="Piece barcode"
+              placeholder="Scan piece"
+              hint="Scan a piece that vertical hemming put on a rack, or click a row. Open stays off until there is a code."
+              value={scan}
+              onChange={(value) => {
+                setScan(value);
+                setError('');
+              }}
+              onSubmit={(code) => {
+                openScanned(code);
                 setScan('');
               }}
-            >
-              <label className="text-[11px] font-bold text-[#495057]" htmlFor="spScan">
-                Piece barcode
-              </label>
-              <input
-                id="spScan"
-                aria-label="Piece barcode"
-                className="w-48 min-w-[120px] rounded border border-gray-200 px-3 py-1.5 text-[11px] font-medium text-[#495057] placeholder:text-gray-400 focus:border-purple-300 focus:ring-0"
-                value={scan}
-                autoComplete="off"
-                placeholder="Scan piece"
-                onChange={(event) => setScan(event.target.value)}
-                required
-              />
-              <button type="submit" className="rounded bg-purple-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm hover:bg-purple-700">
-                Open
-              </button>
-            </form>
+            />
             {error ? (
               <p className="mb-3 text-[12px] text-red-600" role="alert">
                 {error}
@@ -165,6 +156,7 @@ export default function SinglePiecePage() {
           piece={job}
           placeBundle={placeBundle}
           active={board.active}
+          waiting={board.results}
           openBundles={board.openBundles}
           onClose={() => {
             setJob(null);

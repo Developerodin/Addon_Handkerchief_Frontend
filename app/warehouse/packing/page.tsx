@@ -11,6 +11,7 @@ import { QueueTabs } from '@/app/production/floor/shared/QueueTabs';
 import { packingBundleSticker, type PackingBundleLabelRow } from '@/shared/components/factory/PackingBundleLabel';
 import { FactoryStickerPreview, type FactorySticker } from '@/shared/components/factory/FactoryStickerPreview';
 import { PackIntoBoxStation } from '@/app/warehouse/packing/PackIntoBoxStation';
+import { ScanToOpen } from '@/app/production/floor/shared/ScanToOpen';
 
 const fieldClass = 'w-full rounded border border-gray-200 px-3 py-1.5 text-[11px] font-medium text-[#495057] focus:border-purple-300 focus:ring-0';
 const headClass = 'border border-gray-200 px-1.5 py-3 text-left text-[11px] font-bold uppercase text-[#495057]';
@@ -121,23 +122,26 @@ export default function PackingPage() {
             <h1 className="text-sm font-bold text-gray-800">Packing</h1>
             <Link href="/warehouse/boxes" className="ml-auto text-[11px] font-bold text-purple-600">Weigh &amp; rack boxes →</Link>
           </div>
-          <form
-            className="mb-4 flex flex-wrap items-end gap-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const match = board.results.find((row) => row.barcode.toLowerCase() === scan.trim().toLowerCase());
-              if (!match) setError('This bundle is not on a packing rack');
+          <ScanToOpen
+            id="pkScan"
+            label="Production bundle"
+            placeholder="Scan bundle"
+            hint="Scan a bundle that final checking placed on a packing rack, or click its barcode. Weigh it here, then put the packing bundle into a box on Into box."
+            value={scan}
+            onChange={(value) => {
+              setScan(value);
+              setError('');
+            }}
+            onSubmit={(code) => {
+              const match = board.results.find((row) => row.barcode.toLowerCase() === code.toLowerCase());
+              if (!match) setError('That bundle is not on a packing rack. Final checking has to place it there before packing.');
               else {
                 setJob(match);
                 setError('');
               }
               setScan('');
             }}
-          >
-            <label className="text-[11px] font-bold text-[#495057]" htmlFor="pkScan">Production bundle</label>
-            <input id="pkScan" aria-label="Production bundle barcode" className="w-48 rounded border border-gray-200 px-3 py-1.5 text-[11px]" value={scan} onChange={(event) => setScan(event.target.value)} required />
-            <button type="submit" className="rounded bg-purple-600 px-3 py-1.5 text-[11px] font-bold text-white">Open</button>
-          </form>
+          />
           {error ? <p className="mb-3 text-[12px] text-red-600" role="alert">{error}</p> : null}
           {board.byOrder?.length ? (
             <div className="mb-4 overflow-x-auto rounded border border-gray-200">
@@ -331,7 +335,20 @@ function PackDrawer({
           <label className="text-[11px] font-bold text-[#495057]" htmlFor="pkWeight">Scale weight (kg)</label>
           <input id="pkWeight" aria-label="Scale weight" className={fieldClass} inputMode="decimal" value={weight} onChange={(event) => setWeight(event.target.value)} required />
           {error ? <p className="text-[12px] text-red-600" role="alert">{error}</p> : null}
-          <button type="submit" className="w-fit rounded bg-purple-600 px-3 py-1.5 text-[11px] font-bold text-white disabled:opacity-50" disabled={saving}>Pack &amp; print label</button>
+          <button
+            type="submit"
+            className="w-fit rounded bg-purple-600 px-3 py-1.5 text-[11px] font-bold text-white disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-gray-600"
+            disabled={saving || !(Number(count) > 0 && Number.isInteger(Number(count)) && Number(count) <= left) || !(Number(weight) > 0)}
+            title={
+              !(Number(count) > 0 && Number.isInteger(Number(count)) && Number(count) <= left)
+                ? `Enter a whole piece count up to ${left}`
+                : !(Number(weight) > 0)
+                  ? 'Enter the scale weight first'
+                  : 'Pack and print the label'
+            }
+          >
+            Pack &amp; print label
+          </button>
         </form>
       </DrawerSection>
     </FactoryDrawer>

@@ -7,6 +7,7 @@ import { factoryRequest } from '@/shared/services/factoryApi';
 import { listProductionRacks, Machine, ProductionRack } from '@/shared/services/phase3CatalogService';
 import { floorEquipmentFilter } from '@/shared/constants/productionFloors';
 import { loadFloorMachines } from '../shared/floorCatalogCache';
+import { floorActionClass, NextFloor, racksOnFloor } from '../shared/floorStepUi';
 import { PieceLabel } from './PieceLabel';
 import { ActiveCut, CutPieceRow, UpcomingRoll } from './types';
 
@@ -37,11 +38,13 @@ export function CutJobDrawer({
   const [pieceScan, setPieceScan] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [done, setDone] = useState(false);
 
   useEffect(() => {
     if (!job) return;
     setError('');
     setPieceScan('');
+    setDone(false);
     setPieces(isActive(job) ? job.pieces : []);
     setMachineBarcode(isActive(job) ? job.machineBarcode : '');
     Promise.all([
@@ -50,7 +53,7 @@ export function CutJobDrawer({
     ])
       .then(([machineRows, rackPage]) => {
         setMachines(machineRows.filter((row) => row.barcode));
-        setRacks((rackPage.results || []).filter((row) => row.stockType === 'pieces'));
+        setRacks(racksOnFloor(rackPage.results || [], 'selvage', 'pieces'));
       })
       .catch((err) => setError(err instanceof Error ? err.message : 'Could not load machines'));
   }, [job]);
@@ -106,7 +109,7 @@ export function CutJobDrawer({
       setPieces(next);
       setPieceScan('');
       await onChanged();
-      if (next.every((piece) => piece.status === 'on-rack')) onClose();
+      if (next.every((piece) => piece.status === 'on-rack')) setDone(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not place pieces');
     } finally {
@@ -162,6 +165,7 @@ export function CutJobDrawer({
               confirmCut().catch(() => undefined);
             }}
           >
+            <p className="text-[12px] text-gray-600">Pick the cutting machine, then confirm. Piece labels print after the cut. Put them on a rack in the next step.</p>
             <label className="text-[11px] font-bold text-[#495057]" htmlFor="machineBarcode">
               Machine barcode
             </label>
@@ -194,8 +198,9 @@ export function CutJobDrawer({
             </select>
             <button
               type="submit"
-              className="flex items-center justify-center gap-1.5 rounded bg-purple-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm hover:bg-purple-700 disabled:opacity-60"
-              disabled={loading}
+              className="flex items-center justify-center gap-1.5 rounded bg-purple-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm hover:bg-purple-700 disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-gray-600"
+              disabled={loading || !machineBarcode.trim()}
+              title={machineBarcode.trim() ? 'Confirm this cut' : 'Scan or select a machine first'}
             >
               Confirm cut
             </button>
@@ -233,8 +238,9 @@ export function CutJobDrawer({
                     . A code that already exists can still be scanned.
                   </p>
                 ) : null}
+                <p className="text-[12px] text-gray-600">Put the pieces on a selvage rack. That is the next floor.</p>
                 <label className="text-[11px] font-bold text-[#495057]" htmlFor="rackCode">
-                  Rack
+                  Selvage rack
                 </label>
                 <input
                   id="rackCode"
@@ -273,15 +279,17 @@ export function CutJobDrawer({
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="submit"
-                    className="rounded border border-gray-200 bg-white px-3 py-1.5 text-[11px] font-bold text-[#495057] hover:bg-gray-50 disabled:opacity-60"
-                    disabled={loading}
+                    className="rounded border border-gray-200 bg-white px-3 py-1.5 text-[11px] font-bold text-[#495057] hover:bg-gray-50 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-400"
+                    disabled={loading || !rackCode.trim() || !pieceScan.trim()}
+                    title={!rackCode.trim() ? 'Select a rack first' : !pieceScan.trim() ? 'Scan one piece, or use Place all' : 'Place this piece'}
                   >
                     Place scanned
                   </button>
                   <button
                     type="button"
-                    className="rounded bg-purple-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm hover:bg-purple-700 disabled:opacity-60"
-                    disabled={loading}
+                    className="rounded bg-purple-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm hover:bg-purple-700 disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-gray-600"
+                    disabled={loading || !rackCode.trim()}
+                    title={rackCode.trim() ? 'Place every waiting piece on this rack' : 'Select a rack first'}
                     onClick={() => place(waiting.map((piece) => piece.barcode)).catch(() => undefined)}
                   >
                     Place all
@@ -292,6 +300,17 @@ export function CutJobDrawer({
           ) : null}
         </>
       )}
+      {done ? (
+        <DrawerSection title="Done">
+          <div className="grid gap-3 p-3">
+            <p className="text-[12px] text-gray-800">Pieces are on the selvage rack.</p>
+            <NextFloor href="/production/floor/selvage-cutting" label="Selvage cutting" />
+            <button type="button" className={floorActionClass} onClick={onClose}>
+              Close
+            </button>
+          </div>
+        </DrawerSection>
+      ) : null}
       {error ? (
         <p className="text-[12px] text-red-600" role="alert">
           {error}

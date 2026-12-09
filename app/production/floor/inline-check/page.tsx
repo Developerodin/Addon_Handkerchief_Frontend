@@ -118,7 +118,7 @@ export default function InlineCheckPage() {
             </div>
 
             <section className="mb-4" aria-label="Horizontal hemming machines">
-              <p className="mb-2 text-[10px] font-bold uppercase tracking-wider text-gray-500">Horizontal hemming machines</p>
+              <p className="mb-2 text-[10px] font-bold uppercase tracking-wider text-gray-500">Hemming table or machine</p>
               {machines.length ? (
                 <div className="flex flex-wrap gap-2">
                   {machines.map((machine) => {
@@ -168,15 +168,16 @@ export default function InlineCheckPage() {
                 className="w-48 min-w-[120px] rounded border border-gray-200 px-3 py-1.5 text-[11px] font-medium text-[#495057] placeholder:text-gray-400 focus:border-purple-300 focus:ring-0"
                 value={scan}
                 autoComplete="off"
-                placeholder={selectedMachine ? 'Scan bundle' : 'Select a machine first'}
+                placeholder={selectedMachine ? 'Scan bundle' : 'Pick a table or machine first'}
                 onChange={(event) => setScan(event.target.value)}
                 disabled={!selectedMachine || scanLoading}
                 required
               />
               <button
                 type="submit"
-                className="rounded bg-purple-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm hover:bg-purple-700 disabled:opacity-60"
-                disabled={!selectedMachine || scanLoading}
+                className="rounded bg-purple-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm hover:bg-purple-700 disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-gray-600"
+                disabled={!selectedMachine || scanLoading || !scan.trim()}
+                title={!selectedMachine ? 'Pick a table or machine first' : !scan.trim() ? 'Scan a bundle first' : 'Open this bundle'}
               >
                 {scanLoading ? '…' : 'Open'}
               </button>

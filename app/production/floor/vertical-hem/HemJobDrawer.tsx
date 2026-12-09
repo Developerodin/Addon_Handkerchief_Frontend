@@ -7,6 +7,7 @@ import { factoryRequest } from '@/shared/services/factoryApi';
 import { listProductionRacks, Machine, ProductionRack } from '@/shared/services/phase3CatalogService';
 import { floorEquipmentFilter } from '@/shared/constants/productionFloors';
 import { loadFloorMachines } from '../shared/floorCatalogCache';
+import { floorActionClass, groupSameJob, NextFloor, PickOrScan, racksOnFloor } from '../shared/floorStepUi';
 import { HemPiece } from './types';
 
 const EMPTY_THREAD = { lines: [], perPiece: 0 };
@@ -16,14 +17,17 @@ const EMPTY_THREAD = { lines: [], perPiece: 0 };
  */
 export function HemJobDrawer({
   piece,
+  queue = [],
   onClose,
   onChanged,
 }: {
   piece: HemPiece | null;
+  queue?: HemPiece[];
   onClose: () => void;
   onChanged: () => Promise<void>;
 }) {
   const [pieces, setPieces] = useState<HemPiece[]>([]);
+  const [step, setStep] = useState<'start' | 'away' | 'done'>('start');
   const [rackCode, setRackCode] = useState('');
   const [machineBarcode, setMachineBarcode] = useState('');
   const [destination, setDestination] = useState('');
@@ -31,7 +35,6 @@ export function HemJobDrawer({
   const [racks, setRacks] = useState<ProductionRack[]>([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const onMachine = pieces.some((row) => row.status === 'in-work');
   const thread = pieces[0]?.sewingThread || EMPTY_THREAD;
   const expected = thread.perPiece * pieces.length;
 
@@ -39,9 +42,11 @@ export function HemJobDrawer({
 
   useEffect(() => {
     if (!jobKey || !piece) return;
-    setPieces([piece]);
+    const pool = queue.length ? queue : [piece];
+    setPieces(groupSameJob(piece, pool));
+    setStep(piece.status === 'in-work' ? 'away' : 'start');
     setRackCode(piece.rackCode || '');
-    setMachineBarcode(piece.machineBarcode || '');
+    setMachineBarcode(piece.status === 'in-work' ? piece.machineBarcode || '' : '');
     setDestination('');
     setError('');
     Promise.all([
@@ -57,6 +62,7 @@ export function HemJobDrawer({
   }, [jobKey]);
 
   if (!piece) return null;
+  const nextRacks = racksOnFloor(racks, 'single-piece-cutting', 'pieces');
 
   /**
    * Moves the selected pieces from the rack onto the machine.
@@ -73,8 +79,9 @@ export function HemJobDrawer({
           machineBarcode: machineBarcode.trim(),
         }),
       });
+      setStep('away');
+      setDestination('');
       await onChanged();
-      onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not start vertical hemming');
     } finally {
@@ -101,8 +108,8 @@ export function HemJobDrawer({
           threadQuantity: expected,
         }),
       });
+      setStep('done');
       await onChanged();
-      onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not put pieces on the rack');
     } finally {
@@ -122,7 +129,10 @@ export function HemJobDrawer({
           ))}
         </ul>
       </DrawerSection>
-      {!onMachine ? (
+      {pieces.length > 1 ? (
+        <p className="px-3 text-[12px] text-gray-600">These {pieces.length} pieces move together. One start, one rack.</p>
+      ) : null}
+      {step === 'start' ? (
         <DrawerSection title="Start">
           <form
             className="grid gap-3 p-3"
@@ -143,42 +153,26 @@ export function HemJobDrawer({
               readOnly
               disabled
             />
-            <label className="text-[11px] font-bold text-[#495057]" htmlFor="hemMachine">
-              Machine
-            </label>
-            <input
+            <PickOrScan
               id="hemMachine"
-              aria-label="Machine barcode"
-              className="w-full rounded border border-gray-200 px-3 py-1.5 text-[11px] font-medium text-[#495057] focus:border-purple-300 focus:ring-0"
+              label="Machine"
+              hint="This floor only. A machine from the previous floor is not filled in."
               value={machineBarcode}
-              autoComplete="off"
-              placeholder="Scan machine"
-              onChange={(event) => setMachineBarcode(event.target.value)}
-              required
+              onChange={setMachineBarcode}
+              options={machines.map((machine) => ({ id: machine.id, value: machine.barcode || '', label: `${machine.name} · ${machine.barcode}` }))}
             />
-            <select
-              aria-label="Machine"
-              className="w-full rounded border border-gray-200 px-3 py-1.5 text-[11px] font-medium text-[#495057]"
-              value={machineBarcode}
-              onChange={(event) => setMachineBarcode(event.target.value)}
-            >
-              <option value="">Select machine</option>
-              {machines.map((machine) => (
-                <option key={machine.id} value={machine.barcode}>
-                  {machine.name} · {machine.barcode}
-                </option>
-              ))}
-            </select>
             <button
               type="submit"
-              className="rounded bg-purple-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm hover:bg-purple-700 disabled:opacity-60"
-              disabled={loading}
+              className={floorActionClass}
+              disabled={loading || !machineBarcode.trim()}
+              title={machineBarcode.trim() ? 'Start vertical hemming' : 'Pick or scan a machine first'}
             >
-              Start
+              Start {pieces.length > 1 ? `${pieces.length} pieces` : ''}
             </button>
           </form>
         </DrawerSection>
-      ) : (
+      ) : null}
+      {step === 'away' ? (
         <DrawerSection title="Put away">
           <form
             className="grid gap-3 p-3"
@@ -187,7 +181,7 @@ export function HemJobDrawer({
               place().catch(() => undefined);
             }}
           >
-            <p className="text-[12px] text-gray-600">The hem is done. Sewing thread is from the order pin. Scan the pieces rack.</p>
+            <p className="text-[12px] text-gray-600">The hem is done. Thread comes from the order. Put the pieces on a single-piece rack.</p>
             {thread.lines.length ? (
               <ul className="grid gap-1 text-[12px] text-gray-700">
                 {thread.lines.map((line) => (
@@ -214,50 +208,43 @@ export function HemJobDrawer({
             <p className="text-[10px] text-gray-500">
               {pieces.length} piece{pieces.length === 1 ? '' : 's'} × {thread.perPiece} per piece
             </p>
-            {!racks.length ? (
-              <p className="text-[12px] text-gray-600">
-                No pieces racks are in the catalog.{' '}
-                <Link className="text-purple-600 hover:text-purple-700" href="/catalog/production-racks">
-                  Add a rack
-                </Link>
-                . A code that already exists can still be scanned.
-              </p>
-            ) : null}
-            <label className="text-[11px] font-bold text-[#495057]" htmlFor="hemDestination">
-              Rack
-            </label>
-            <input
+            <PickOrScan
               id="hemDestination"
-              aria-label="Destination rack"
-              className="w-full rounded border border-gray-200 px-3 py-1.5 text-[11px] font-medium text-[#495057] focus:border-purple-300 focus:ring-0"
+              label="Single piece rack"
               value={destination}
-              autoComplete="off"
-              onChange={(event) => setDestination(event.target.value)}
-              required
+              onChange={setDestination}
+              options={nextRacks.map((rack) => ({ id: rack.id, value: rack.code, label: rack.name }))}
+              empty={
+                <p className="text-[12px] text-gray-600">
+                  No single piece racks yet.{' '}
+                  <Link className="font-bold text-purple-600" href="/catalog/production-racks">
+                    Add a rack
+                  </Link>
+                </p>
+              }
             />
-            <select
-              aria-label="Pieces rack"
-              className="w-full rounded border border-gray-200 px-3 py-1.5 text-[11px] font-medium text-[#495057]"
-              value={destination}
-              onChange={(event) => setDestination(event.target.value)}
-            >
-              <option value="">Select rack</option>
-              {racks.map((rack) => (
-                <option key={rack.id} value={rack.code}>
-                  {rack.name} · {rack.code}
-                </option>
-              ))}
-            </select>
             <button
               type="submit"
-              className="rounded bg-purple-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm hover:bg-purple-700 disabled:opacity-60"
-              disabled={loading}
+              className={floorActionClass}
+              disabled={loading || !destination.trim()}
+              title={destination.trim() ? 'Put the pieces on this rack' : 'Pick or scan a single piece rack first'}
             >
-              Confirm
+              Put away
             </button>
           </form>
         </DrawerSection>
-      )}
+      ) : null}
+      {step === 'done' ? (
+        <DrawerSection title="Done">
+          <div className="grid gap-3 p-3">
+            <p className="text-[12px] text-gray-800">Pieces are on the rack.</p>
+            <NextFloor href="/production/floor/bundle" label="Single piece cutting" />
+            <button type="button" className={floorActionClass} onClick={onClose}>
+              Close
+            </button>
+          </div>
+        </DrawerSection>
+      ) : null}
       {error ? (
         <p className="text-[12px] text-red-600" role="alert">
           {error}

@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import Seo from '@/shared/layout-components/seo/seo';
 import RequireCrudPermission from '@/shared/components/auth/RequireCrudPermission';
 import { factoryRequest } from '@/shared/services/factoryApi';
+import { ScanToOpen } from '../shared/ScanToOpen';
 import { CutBundleTable } from './CutBundleTable';
 import { CutJobDrawer } from './CutJobDrawer';
 import { CutBoard, CutBundle } from './types';
@@ -61,7 +62,7 @@ export default function ThreadCuttingPage() {
     const needle = code.trim().toLowerCase();
     const match = [...board.results, ...board.active].find((row) => row.barcode.toLowerCase() === needle);
     if (!match) {
-      setError('This bundle is not on a rack for thread cutting');
+      setError('That bundle is not waiting for thread cutting. Finish horizontal hemming and put the bundle on a bundles rack first.');
       return;
     }
     setJob(match);
@@ -97,31 +98,21 @@ export default function ThreadCuttingPage() {
                 </div>
               ))}
             </div>
-            <form
-              className="mb-4 flex flex-wrap items-center gap-2"
-              onSubmit={(event) => {
-                event.preventDefault();
-                openScanned(scan);
+            <ScanToOpen
+              id="tcScan"
+              label="Bundle barcode"
+              placeholder="Scan bundle"
+              hint="Scan a bundle that horizontal hemming put on a rack, or click a row. Open stays off until there is a code."
+              value={scan}
+              onChange={(value) => {
+                setScan(value);
+                setError('');
+              }}
+              onSubmit={(code) => {
+                openScanned(code);
                 setScan('');
               }}
-            >
-              <label className="text-[11px] font-bold text-[#495057]" htmlFor="tcScan">
-                Bundle barcode
-              </label>
-              <input
-                id="tcScan"
-                aria-label="Bundle barcode"
-                className="w-48 min-w-[120px] rounded border border-gray-200 px-3 py-1.5 text-[11px] font-medium text-[#495057] placeholder:text-gray-400 focus:border-purple-300 focus:ring-0"
-                value={scan}
-                autoComplete="off"
-                placeholder="Scan bundle"
-                onChange={(event) => setScan(event.target.value)}
-                required
-              />
-              <button type="submit" className="rounded bg-purple-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm hover:bg-purple-700">
-                Open
-              </button>
-            </form>
+            />
             {error ? (
               <p className="mb-3 text-[12px] text-red-600" role="alert">
                 {error}

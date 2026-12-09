@@ -4,13 +4,14 @@ import React, { useCallback, useEffect, useState } from 'react';
 import Seo from '@/shared/layout-components/seo/seo';
 import RequireCrudPermission from '@/shared/components/auth/RequireCrudPermission';
 import { factoryRequest } from '@/shared/services/factoryApi';
+import { ScanToOpen } from '../shared/ScanToOpen';
 import { HemBundleTable } from './HemBundleTable';
 import { HemJobDrawer } from './HemJobDrawer';
 import { HemBoard, HemBundle } from './types';
 
 const TILES = [
   ['waiting', 'Bundles waiting', 'border-amber-200 bg-amber-50 text-amber-700'],
-  ['onMachine', 'On the machine', 'border-sky-100 bg-sky-50 text-sky-700'],
+  ['onMachine', 'On the table', 'border-sky-100 bg-sky-50 text-sky-700'],
   ['doneToday', 'Hem done today', 'border-purple-100 bg-purple-50 text-purple-700'],
   ['onRack', 'Back on a rack', 'border-emerald-100 bg-emerald-50 text-emerald-700'],
 ] as const;
@@ -101,31 +102,21 @@ export default function HorizontalHemmingPage() {
                 </div>
               ))}
             </div>
-            <form
-              className="mb-4 flex flex-wrap items-center gap-2"
-              onSubmit={(event) => {
-                event.preventDefault();
-                openScanned(scan);
+            <ScanToOpen
+              id="hhScan"
+              label="Bundle barcode"
+              placeholder="Scan bundle"
+              hint="Scan a bundle that floor check marked Ready, or click a row. Open stays off until there is a code."
+              value={scan}
+              onChange={(value) => {
+                setScan(value);
+                setError('');
+              }}
+              onSubmit={(code) => {
+                openScanned(code);
                 setScan('');
               }}
-            >
-              <label className="text-[11px] font-bold text-[#495057]" htmlFor="hhScan">
-                Bundle barcode
-              </label>
-              <input
-                id="hhScan"
-                aria-label="Bundle barcode"
-                className="w-48 min-w-[120px] rounded border border-gray-200 px-3 py-1.5 text-[11px] font-medium text-[#495057] placeholder:text-gray-400 focus:border-purple-300 focus:ring-0"
-                value={scan}
-                autoComplete="off"
-                placeholder="Scan bundle"
-                onChange={(event) => setScan(event.target.value)}
-                required
-              />
-              <button type="submit" className="rounded bg-purple-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm hover:bg-purple-700">
-                Open
-              </button>
-            </form>
+            />
             {error ? (
               <p className="mb-3 text-[12px] text-red-600" role="alert">
                 {error}

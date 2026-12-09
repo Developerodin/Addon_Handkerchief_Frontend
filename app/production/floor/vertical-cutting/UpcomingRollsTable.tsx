@@ -111,7 +111,7 @@ export function UpcomingRollsTable({
           </table>
         </div>
       ) : (
-        <EmptyQueue text="Nothing has been received on this floor yet." />
+        <EmptyQueue text="Nothing is on the machine. Finished rolls are under Completed." />
       )}
       completed={
         <CompletedQueueTable

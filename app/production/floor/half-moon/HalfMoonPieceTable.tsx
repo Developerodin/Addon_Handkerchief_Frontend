@@ -95,7 +95,7 @@ export function HalfMoonPieceTable({
           </table>
         </div>
       ) : (
-        <EmptyQueue text="Nothing has been received on this floor yet." />
+        <EmptyQueue text="Nothing is on the table. Finished work is under Completed." />
       )}
       completed={
         <CompletedQueueTable

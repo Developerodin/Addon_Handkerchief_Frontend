@@ -10,6 +10,8 @@ type UiIconButtonBaseProps = {
   tone?: UiIconTone;
   className?: string;
   title?: string;
+  /** Visible text beside the icon. Use on rows where the icon alone is ambiguous. */
+  label?: string;
   'aria-label'?: string;
   disabled?: boolean;
   loading?: boolean;
@@ -32,12 +34,23 @@ export function UiIconButton({
   tone = 'default',
   className,
   title,
+  label,
   disabled,
   loading,
   ...rest
 }: UiIconButtonProps) {
-  const classes = cn('ui-icon-btn', UI_ICON_TONE_CLASS[tone], className);
-  const iconEl = <i className={cn(icon, 'text-xs')} aria-hidden />;
+  const classes = cn(
+    'ui-icon-btn',
+    UI_ICON_TONE_CLASS[tone],
+    label ? '!w-auto gap-1 px-2 text-[10px] font-bold' : null,
+    className
+  );
+  const iconEl = (
+    <>
+      <i className={cn(icon, 'text-xs')} aria-hidden />
+      {label ? <span>{label}</span> : null}
+    </>
+  );
 
   if ('href' in rest && rest.href) {
     const { href, ...linkRest } = rest;

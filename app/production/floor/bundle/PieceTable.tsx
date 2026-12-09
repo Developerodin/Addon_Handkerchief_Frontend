@@ -35,6 +35,7 @@ export function PieceTable({
       upcomingCount={pieces.length}
       receivedCount={active.length}
       processCount={ready.length}
+      processLabel="Put on a rack"
       completedCount={completed.length}
       upcoming={(
         <div className="min-h-[300px] overflow-x-auto">
@@ -134,7 +135,7 @@ export function PieceTable({
           </table>
         </div>
       ) : (
-        <EmptyQueue text="Nothing has been received on this floor yet." />
+        <EmptyQueue text="Nothing is on the table. Finished work is under Completed." />
       )}
       completed={
         <CompletedQueueTable

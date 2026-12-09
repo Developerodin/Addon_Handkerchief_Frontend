@@ -73,20 +73,57 @@ export function metresPreview(line: DraftLine): string[] {
     .map((row) => `${row.fabricName || 'Fabric'} ${Math.round((Number(row.quantity) || 0) * qty * 1000) / 1000} m`);
 }
 
+export interface DraftIssue {
+  message: string;
+  field: '' | 'article' | 'qty';
+  lineKey: string;
+}
+
+const clearIssue = (): DraftIssue => ({ message: '', field: '', lineKey: '' });
+
 /**
- * Blocks save and release when required fields are missing. Qty must be above 0 and at most 100,000.
+ * Blocks save and release when an article or a whole-piece quantity is missing.
  * Fabric BOM is optional; orders without BOM can still be saved and released.
  */
-export function validateDraft(lines: DraftLine[]): string {
-  const filled = lines.filter((line) => line.itemId || line.quantity || line.articleCode);
-  if (!filled.length) return 'Select an item';
-  for (const line of filled) {
-    if (!line.itemId) return 'Select an article';
-    const qty = Number(line.quantity);
-    if (!(qty > 0)) return 'Qty must be greater than 0';
-    if (qty > 100000) return 'Qty cannot exceed 100,000';
+export function validateDraft(lines: DraftLine[]): DraftIssue {
+  const filled = lines.filter((line) => line.itemId || line.quantity.trim() || line.articleCode);
+  if (!filled.length) {
+    return {
+      message: 'Search and select an article. The article box does not accept typing.',
+      field: 'article',
+      lineKey: lines[0]?.key || '',
+    };
   }
-  return '';
+  for (const line of filled) {
+    const code = line.articleCode || 'this row';
+    if (!line.itemId) {
+      return { message: `Search and select an article for ${code}.`, field: 'article', lineKey: line.key };
+    }
+    const raw = line.quantity.trim();
+    if (!raw) {
+      return { message: `Enter the piece quantity for ${code}.`, field: 'qty', lineKey: line.key };
+    }
+    const qty = Number(raw);
+    if (!Number.isFinite(qty) || qty <= 0) {
+      return { message: `Quantity for ${code} must be greater than 0.`, field: 'qty', lineKey: line.key };
+    }
+    if (!Number.isInteger(qty)) {
+      return { message: `Quantity for ${code} must be a whole number of pieces.`, field: 'qty', lineKey: line.key };
+    }
+    if (qty > 100000) {
+      return { message: `Quantity for ${code} cannot exceed 100,000.`, field: 'qty', lineKey: line.key };
+    }
+  }
+  return clearIssue();
+}
+
+/**
+ * Revision option text. "item save" is a publish reason, not something a planner acts on.
+ */
+export function revisionLabel(revision: ScopeRevision): string {
+  const reason = (revision.reason || '').trim();
+  if (!reason || /item save/i.test(reason)) return `Revision ${revision.sequence}`;
+  return `Revision ${revision.sequence} · ${reason}`;
 }
 
 /**

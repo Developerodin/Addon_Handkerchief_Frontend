@@ -6,6 +6,7 @@ import { factoryRequest } from '@/shared/services/factoryApi';
 import { listProductionRacks, Machine, ProductionRack } from '@/shared/services/phase3CatalogService';
 import { floorEquipmentFilter } from '@/shared/constants/productionFloors';
 import { loadFloorMachines } from '../shared/floorCatalogCache';
+import { floorActionClass, racksOnFloor } from '../shared/floorStepUi';
 import { BundleLabel } from './BundleLabel';
 import { projectPourGoodSteps, SINGLE_PIECE_BUNDLE_SIZE } from './bundleProjection';
 import { BundleRow, CutPieceRow, CutResult } from './types';
@@ -92,6 +93,7 @@ export function CutJobDrawer({
   piece,
   placeBundle,
   active,
+  waiting = [],
   openBundles,
   onClose,
   onChanged,
@@ -99,6 +101,7 @@ export function CutJobDrawer({
   piece: CutPieceRow | null;
   placeBundle: BundleRow | null;
   active: CutPieceRow[];
+  waiting?: CutPieceRow[];
   openBundles: BundleRow[];
   onClose: () => void;
   onChanged: () => Promise<void>;
@@ -122,20 +125,26 @@ export function CutJobDrawer({
   useEffect(() => {
     if (!jobKey) return;
     if (piece) {
-      const onTable =
+      const group =
         piece.status === 'in-work'
           ? active.filter(
               (row) => row.status === 'in-work' && row.orderId === piece.orderId && row.machineBarcode === piece.machineBarcode
             )
-          : [piece];
-      setPieces(onTable.length ? onTable : [piece]);
+          : waiting.filter((row) => row.orderId === piece.orderId && row.rackCode === piece.rackCode && row.status !== 'in-work');
+      const next = group.length ? group : [piece];
+      setPieces(next);
+      const seeded: Record<string, PieceQty> = {};
+      next.forEach((row) => {
+        seeded[row.barcode] = { good: '1', m4: '' };
+      });
+      setQtyByPiece(seeded);
     } else {
       setPieces([]);
+      setQtyByPiece({});
     }
     setPhase(placeBundle ? 'done' : piece?.status === 'in-work' ? 'count' : 'start');
     setLabels(placeBundle ? [placeBundle] : []);
     setOpenBundle(openBundles.find((row) => row.orderId === (piece?.orderId || placeBundle?.orderId)) || null);
-    setQtyByPiece({});
     setError('');
     setRackCode(piece?.rackCode || '');
     setTableBarcode(piece?.status === 'in-work' ? piece.machineBarcode : '');
@@ -173,9 +182,14 @@ export function CutJobDrawer({
 
   if (!piece && !placeBundle) return null;
 
-  const bundleRacks = racks.filter((rack) => rack.stockType === 'bundles');
+  const bundleRacks = racksOnFloor(racks, 'floor-check', 'bundles');
+  const totalGood = pieces.reduce((sum, row) => {
+    const n = parseWhole((qtyByPiece[row.barcode] || emptyQty()).good);
+    return sum + (Number.isNaN(n) ? 0 : n);
+  }, 0);
 
   const setPieceQty = (barcode: string, field: keyof PieceQty, value: string) => {
+    setError('');
     setQtyByPiece((current) => ({
       ...current,
       [barcode]: { ...(current[barcode] || emptyQty()), [field]: value },
@@ -197,8 +211,8 @@ export function CutJobDrawer({
           machineBarcode: tableBarcode,
         }),
       });
+      setPhase('count');
       await onChanged();
-      onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not start');
     } finally {
@@ -330,8 +344,8 @@ export function CutJobDrawer({
                 </option>
               ))}
             </select>
-            <button type="submit" className="rounded bg-purple-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm hover:bg-purple-700 disabled:opacity-60" disabled={loading}>
-              Start
+            <button type="submit" className={floorActionClass} disabled={loading || !tableBarcode.trim()} title={tableBarcode.trim() ? 'Start the count' : 'Pick or scan a table first'}>
+              Start {pieces.length > 1 ? `${pieces.length} pieces` : ''}
             </button>
           </form>
         </DrawerSection>
@@ -350,27 +364,26 @@ export function CutJobDrawer({
                 Open bundle #{openBundle?.number || '—'} already has <strong>{openStart}</strong> good pcs (counted toward the next full 60).
               </p>
             ) : null}
+            <p className="text-[12px] text-gray-600">Each piece is one panel. Good is usually 1. M4 is a short piece. Leave M4 blank when there is none. The preview below is the total, not one bundle per piece.</p>
             {pieces.map((row) => {
               const qty = qtyByPiece[row.barcode] || emptyQty();
-              const goodNum = parseWhole(qty.good);
-              const goodForPreview = Number.isNaN(goodNum) ? 0 : goodNum;
               return (
-                <div key={row.barcode} className="grid gap-3">
+                <div key={row.barcode} className="grid gap-2 rounded border border-gray-100 p-2">
                   <p className="font-mono text-[12px] font-bold text-gray-900">
                     {row.barcode}
                     {row.rollBarcode ? <span className="ml-2 font-sans font-medium text-gray-500">roll {row.rollBarcode}</span> : null}
                   </p>
                   <label className="text-[11px] font-bold text-[#495057]" htmlFor={`good-${row.barcode}`}>
-                    Good qty
+                    Good handkerchiefs
                   </label>
                   <input
                     id={`good-${row.barcode}`}
-                    aria-label={`Good qty ${row.barcode}`}
+                    aria-label={`Good handkerchiefs ${row.barcode}`}
                     className={fieldClass}
                     inputMode="numeric"
                     value={qty.good}
                     onChange={(event) => setPieceQty(row.barcode, 'good', event.target.value)}
-                    placeholder="0"
+                    placeholder="1"
                   />
                   <label className="text-[11px] font-bold text-[#495057]" htmlFor={`m4-${row.barcode}`}>
                     M4 qty
@@ -384,10 +397,10 @@ export function CutJobDrawer({
                     onChange={(event) => setPieceQty(row.barcode, 'm4', event.target.value)}
                     placeholder="0"
                   />
-                  <BundlePreview openStart={openStart} openBundleNumber={nextBundleNumber} goodAdd={goodForPreview} />
                 </div>
               );
             })}
+            <BundlePreview openStart={openStart} openBundleNumber={nextBundleNumber} goodAdd={totalGood} />
             <button type="submit" className="rounded bg-purple-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm hover:bg-purple-700 disabled:opacity-60" disabled={loading}>
               Save cut
             </button>
@@ -429,8 +442,9 @@ export function CutJobDrawer({
                 place().catch(() => undefined);
               }}
             >
+              <p className="text-[12px] text-gray-600">Next floor is Floor checks. Use a floor-checks rack.</p>
               <label className="text-[11px] font-bold text-[#495057]" htmlFor="spDest">
-                Bundles rack
+                Floor checks rack
               </label>
               <input
                 id="spDest"
@@ -451,8 +465,9 @@ export function CutJobDrawer({
               </select>
               <button
                 type="submit"
-                className="rounded bg-purple-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm hover:bg-purple-700 disabled:opacity-60"
-                disabled={loading || !printableBundles.length}
+                className={floorActionClass}
+                disabled={loading || !printableBundles.length || !destRack.trim()}
+                title={destRack.trim() ? 'Put the bundle on this rack' : 'Pick or scan a floor checks rack first'}
               >
                 Put on rack
               </button>

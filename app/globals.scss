@@ -515,7 +515,10 @@
   white-space: nowrap;
 
   &:disabled {
-    opacity: 0.45;
+    background: #d1d5db;
+    border-color: #d1d5db;
+    color: #4b5563;
+    opacity: 1;
     cursor: not-allowed;
   }
 }

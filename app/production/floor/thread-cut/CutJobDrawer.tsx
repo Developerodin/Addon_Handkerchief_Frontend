@@ -7,6 +7,7 @@ import { factoryRequest } from '@/shared/services/factoryApi';
 import { listProductionRacks, Machine, ProductionRack } from '@/shared/services/phase3CatalogService';
 import { floorEquipmentFilter } from '@/shared/constants/productionFloors';
 import { loadFloorMachines } from '../shared/floorCatalogCache';
+import { floorActionClass, racksOnFloor } from '../shared/floorStepUi';
 import { CutBundle } from './types';
 
 const fieldClass =
@@ -38,9 +39,10 @@ export function CutJobDrawer({
   useEffect(() => {
     if (!jobKey || !bundle) return;
     setBundles([bundle]);
-    setOnTable(!bundle.rackCode && Boolean(bundle.machineBarcode));
+    const already = !bundle.rackCode && Boolean(bundle.machineBarcode);
+    setOnTable(already);
     setRackCode(bundle.rackCode || '');
-    setTableBarcode(bundle.machineBarcode || '');
+    setTableBarcode(already ? bundle.machineBarcode || '' : '');
     setDestination('');
     setError('');
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reset only when a different bundle is opened
@@ -54,7 +56,7 @@ export function CutJobDrawer({
     ])
       .then(([machineRows, rackPage]) => {
         setMachines(machineRows);
-        setRacks((rackPage.results || []).filter((rack) => rack.stockType === 'bundles'));
+        setRacks(racksOnFloor(rackPage.results || [], 'final-qc', 'bundles'));
       })
       .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Could not load tables'));
   }, [jobKey]);
@@ -76,8 +78,9 @@ export function CutJobDrawer({
           machineBarcode: tableBarcode,
         }),
       });
+      setOnTable(true);
+      setDestination('');
       await onChanged();
-      onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not start');
     } finally {
@@ -153,7 +156,7 @@ export function CutJobDrawer({
                 </option>
               ))}
             </select>
-            <button type="submit" className="rounded bg-purple-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm hover:bg-purple-700 disabled:opacity-60" disabled={loading}>
+            <button type="submit" className={floorActionClass} disabled={loading || !tableBarcode.trim()} title={tableBarcode.trim() ? 'Start thread cutting' : 'Pick or scan a table first'}>
               Start
             </button>
           </form>
@@ -176,8 +179,9 @@ export function CutJobDrawer({
                 </Link>
               </p>
             ) : null}
+            <p className="text-[12px] text-gray-600">Next floor is Final QC. Use a final QC rack.</p>
             <label className="text-[11px] font-bold text-[#495057]" htmlFor="tcDestination">
-              Bundles rack
+              Final QC rack
             </label>
             <input id="tcDestination" aria-label="Bundles rack" className={fieldClass} value={destination} autoComplete="off" onChange={(event) => setDestination(event.target.value)} required />
             <select aria-label="Bundles rack list" className={fieldClass} value={destination} onChange={(event) => setDestination(event.target.value)}>
@@ -188,7 +192,7 @@ export function CutJobDrawer({
                 </option>
               ))}
             </select>
-            <button type="submit" className="rounded bg-purple-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm hover:bg-purple-700 disabled:opacity-60" disabled={loading}>
+            <button type="submit" className={floorActionClass} disabled={loading || !destination.trim()} title={destination.trim() ? 'Put the bundle on this rack' : 'Pick or scan a final QC rack first'}>
               Put on rack
             </button>
           </form>

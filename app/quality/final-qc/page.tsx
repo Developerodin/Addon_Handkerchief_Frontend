@@ -334,7 +334,7 @@ export default function FinalQcPage() {
                         <span className={labelClass}>Bundle barcode</span>
                         <input className={fieldClass} value={scan} onChange={(e) => setScan(e.target.value)} placeholder="Scan BD-…" autoComplete="off" />
                       </label>
-                      <UiButton type="submit" variant="primary">
+                      <UiButton type="submit" variant="primary" disabled={!scan.trim()} title={scan.trim() ? 'Open this bundle' : 'Scan a bundle first'}>
                         Next
                       </UiButton>
                     </form>

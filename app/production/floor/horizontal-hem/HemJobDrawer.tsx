@@ -7,6 +7,7 @@ import { factoryRequest } from '@/shared/services/factoryApi';
 import { Machine, ProductionRack } from '@/shared/services/phase3CatalogService';
 import { floorEquipmentFilter } from '@/shared/constants/productionFloors';
 import { loadFloorMachines, loadFloorStorageRacks } from '../shared/floorCatalogCache';
+import { floorActionClass, racksOnFloor } from '../shared/floorStepUi';
 import { HemBundle } from './types';
 
 const fieldClass =
@@ -38,9 +39,10 @@ export function HemJobDrawer({
   useEffect(() => {
     if (!jobKey || !bundle) return;
     setBundles([bundle]);
-    setOnMachine(!bundle.rackCode && Boolean(bundle.machineBarcode));
+    const already = !bundle.rackCode && Boolean(bundle.machineBarcode);
+    setOnMachine(already);
     setRackCode(bundle.rackCode || '');
-    setMachineBarcode(bundle.machineBarcode || '');
+    setMachineBarcode(already ? bundle.machineBarcode || '' : '');
     setDestination('');
     setError('');
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reset only when a different bundle is opened
@@ -56,7 +58,7 @@ export function HemJobDrawer({
       .then(([machineRows, rackRows]) => {
         if (cancelled) return;
         setMachines(machineRows);
-        setRacks(rackRows.filter((rack) => rack.stockType === 'bundles'));
+        setRacks(racksOnFloor(rackRows, 'thread-cutting', 'bundles'));
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(err instanceof Error ? err.message : 'Could not load machines');
@@ -87,8 +89,9 @@ export function HemJobDrawer({
           machineBarcode,
         }),
       });
+      setOnMachine(true);
+      setDestination('');
       await onChanged();
-      onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not start');
     } finally {
@@ -154,18 +157,19 @@ export function HemJobDrawer({
               disabled
             />
             <label className="text-[11px] font-bold text-[#495057]" htmlFor="hhMachine">
-              Machine
+              Table
             </label>
-            <input id="hhMachine" aria-label="Machine barcode" className={fieldClass} value={machineBarcode} autoComplete="off" placeholder="Scan machine" onChange={(event) => setMachineBarcode(event.target.value)} required />
-            <select aria-label="Machine" className={fieldClass} value={machineBarcode} onChange={(event) => setMachineBarcode(event.target.value)}>
-              <option value="">Select machine</option>
+            <p className="text-[11px] text-gray-600">Pick the hemming table. A machine from another floor is not filled in.</p>
+            <input id="hhMachine" aria-label="Table barcode" className={fieldClass} value={machineBarcode} autoComplete="off" placeholder="or scan the table" onChange={(event) => setMachineBarcode(event.target.value)} />
+            <select aria-label="Table" className={fieldClass} value={machines.some((row) => row.barcode === machineBarcode) ? machineBarcode : ''} onChange={(event) => setMachineBarcode(event.target.value)}>
+              <option value="">Pick a table</option>
               {machines.map((machine) => (
                 <option key={machine.id} value={machine.barcode || ''}>
                   {machine.name} · {machine.barcode}
                 </option>
               ))}
             </select>
-            <button type="submit" className="rounded bg-purple-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm hover:bg-purple-700 disabled:opacity-60" disabled={loading}>
+            <button type="submit" className={floorActionClass} disabled={loading || !machineBarcode.trim()} title={machineBarcode.trim() ? 'Start hemming' : 'Pick or scan a table first'}>
               Start
             </button>
           </form>
@@ -179,7 +183,7 @@ export function HemJobDrawer({
               place().catch(() => undefined);
             }}
           >
-            <p className="text-[12px] text-gray-600">The hem is done. Sewing thread is from the order pin. Scan the bundles rack.</p>
+            <p className="text-[12px] text-gray-600">The hem is done. Put the bundle on a thread-cutting rack. Inline checking can log this hem before that.</p>
             {thread.lines.length ? (
               <ul className="grid gap-1 text-[12px] text-gray-700">
                 {thread.lines.map((line) => (
@@ -215,7 +219,7 @@ export function HemJobDrawer({
               </p>
             ) : null}
             <label className="text-[11px] font-bold text-[#495057]" htmlFor="hhDestination">
-              Bundles rack
+              Thread cutting rack
             </label>
             <input id="hhDestination" aria-label="Bundles rack" className={fieldClass} value={destination} autoComplete="off" onChange={(event) => setDestination(event.target.value)} required />
             <select aria-label="Bundles rack list" className={fieldClass} value={destination} onChange={(event) => setDestination(event.target.value)}>
@@ -226,7 +230,7 @@ export function HemJobDrawer({
                 </option>
               ))}
             </select>
-            <button type="submit" className="rounded bg-purple-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm hover:bg-purple-700 disabled:opacity-60" disabled={loading}>
+            <button type="submit" className={floorActionClass} disabled={loading || !destination.trim()} title={destination.trim() ? 'Put the bundle on this rack' : 'Pick or scan a thread cutting rack first'}>
               Put on rack
             </button>
           </form>

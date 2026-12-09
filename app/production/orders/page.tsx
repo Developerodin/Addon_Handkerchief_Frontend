@@ -24,10 +24,10 @@ const TABS = [
 ] as const;
 
 const TILES = [
-  ['in-progress', 'In progress', 'bg-blue-50 border-blue-100 text-blue-700', 'text-blue-900'],
-  ['completed', 'Production complete', 'bg-green-50 border-green-100 text-green-700', 'text-green-900'],
-  ['pending', 'Pending', 'bg-yellow-50 border-yellow-100 text-yellow-700', 'text-yellow-900'],
-  ['on-hold', 'On hold', 'bg-red-50 border-red-100 text-red-700', 'text-red-900'],
+  ['in-progress', 'In progress', 'Orders already on a floor', 'bg-blue-50 border-blue-100 text-blue-700', 'text-blue-900'],
+  ['completed', 'Production complete', 'Good pieces have met the target', 'bg-green-50 border-green-100 text-green-700', 'text-green-900'],
+  ['pending', 'Not started', 'Drafts and released orders that are not on a floor yet', 'bg-yellow-50 border-yellow-100 text-yellow-700', 'text-yellow-900'],
+  ['on-hold', 'On hold', 'Paused. Resume from the row actions', 'bg-red-50 border-red-100 text-red-700', 'text-red-900'],
 ] as const;
 
 /**
@@ -40,6 +40,7 @@ export default function ProductionOrdersPage() {
   const [priority, setPriority] = useState('');
   const [sort, setSort] = useState('createdAt:desc');
   const [showFilters, setShowFilters] = useState(false);
+  const [showHelp, setShowHelp] = useState(false);
   const list = useFactoryList<ProductionOrderRow>(
     '/production/orders',
     {
@@ -85,12 +86,16 @@ export default function ProductionOrdersPage() {
                 <div className="h-5 w-[3px] rounded-full bg-purple-600" />
                 <h1 className="text-sm font-bold text-gray-800">Production orders</h1>
                 <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-bold text-gray-500 shadow-sm">{list.total}</span>
-                <span
+                <button
+                  type="button"
+                  aria-expanded={showHelp}
+                  aria-label="How this list works"
+                  title="How this list works"
                   className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#1f1235] text-[10px] font-bold text-white"
-                  title="Orders, article view, fabric estimation, and upcoming floors."
+                  onClick={() => setShowHelp((open) => !open)}
                 >
                   i
-                </span>
+                </button>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -109,14 +114,21 @@ export default function ProductionOrdersPage() {
                 </Link>
               </div>
             </div>
+            {showHelp ? (
+              <p className="mb-3 max-w-3xl text-[11px] font-medium leading-5 text-gray-600">
+                Tiles filter this list. Not started is drafts plus released orders. View, logs, and edit are on each row.
+                Release happens on the edit screen. Vertical cutting starts only after fabric is issued.
+              </p>
+            ) : null}
 
             <div className="mb-4 grid grid-cols-2 gap-2 md:grid-cols-4" aria-label="Order counts">
-              {TILES.map(([id, label, tone, numberTone]) => (
+              {TILES.map(([id, label, hint, tone, numberTone]) => (
                 <button
                   key={id}
                   type="button"
                   aria-pressed={tile === id}
-                  className={`flex items-center justify-between rounded border p-2 ${tone} ${tile === id ? 'ring-2 ring-purple-600' : ''}`}
+                  title={tile === id ? `${hint}. Click again to clear.` : hint}
+                  className={`flex items-center justify-between rounded border p-2 ${tone} ${tile === id ? 'ring-2 ring-purple-600' : 'hover:brightness-95'}`}
                   onClick={() => {
                     setTab('orders');
                     setStatus('');
@@ -326,14 +338,20 @@ export default function ProductionOrdersPage() {
                   {
                     key: 'priority',
                     label: 'Priority',
+                    render: (row) => (
+                      <span className={`inline-flex w-fit items-center rounded px-2 py-0.5 text-[10px] font-medium ${priorityTone(row.priority)}`}>
+                        {row.priority || 'Medium'}
+                      </span>
+                    ),
+                  },
+                  {
+                    key: 'fabric',
+                    label: 'Fabric',
                     render: (row) => {
                       const summary = row.fabricIssue || { status: 'not-issued' as const, rolls: 0, weightKg: 0, requiredMetres: 0 };
                       const badge = issueBadge(summary);
                       return (
                         <span className="grid gap-1">
-                          <span className={`inline-flex w-fit items-center rounded px-2 py-0.5 text-[10px] font-medium ${priorityTone(row.priority)}`}>
-                            {row.priority || 'Medium'}
-                          </span>
                           <IssueStatusBadge status={badge.status} label={badge.label} />
                           <FabricIssueFigures summary={summary} />
                         </span>
@@ -358,6 +376,7 @@ export default function ProductionOrdersPage() {
                         <UiIconButton
                           icon="ri-eye-line"
                           tone="view"
+                          label="View"
                           title="View"
                           aria-label="View order"
                           onClick={async () => {
@@ -369,12 +388,13 @@ export default function ProductionOrdersPage() {
                             }
                           }}
                         />
-                        <UiIconButton icon="ri-file-list-3-line" tone="view" title="Logs" aria-label="Order logs" onClick={() => setLogOrderId(row.id)} />
-                        <UiIconButton icon="ri-pencil-line" tone="edit" title="Edit" aria-label="Edit order" href={`/production/orders/${row.id}/edit`} />
+                        <UiIconButton icon="ri-file-list-3-line" tone="view" label="Logs" title="Logs" aria-label="Order logs" onClick={() => setLogOrderId(row.id)} />
+                        <UiIconButton icon="ri-pencil-line" tone="edit" label="Edit" title="Edit" aria-label="Edit order" href={`/production/orders/${row.id}/edit`} />
                         {row.status !== 'pending' && row.status !== 'closed' ? (
                           <UiIconButton
                             icon="ri-pause-line"
                             tone="edit"
+                            label={row.status === 'on-hold' ? 'Resume' : 'Hold'}
                             title={row.status === 'on-hold' ? 'Resume' : 'Hold'}
                             aria-label={row.status === 'on-hold' ? 'Resume order' : 'Hold order'}
                             onClick={() => toggleHold(row)}

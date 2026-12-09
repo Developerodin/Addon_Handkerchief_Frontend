@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import Seo from '@/shared/layout-components/seo/seo';
 import RequireCrudPermission from '@/shared/components/auth/RequireCrudPermission';
 import { factoryRequest } from '@/shared/services/factoryApi';
+import { ScanToOpen } from '../shared/ScanToOpen';
 import { SelvageJobDrawer } from './SelvageJobDrawer';
 import { SelvagePieceTable } from './SelvagePieceTable';
 import { SelvageBoard, SelvagePiece } from './types';
@@ -60,7 +61,7 @@ export default function SelvageCuttingPage() {
     const needle = code.trim().toLowerCase();
     const match = [...board.results, ...board.active].find((row) => row.barcode.toLowerCase() === needle);
     if (!match) {
-      setError('This piece is not on a rack for selvage');
+      setError('That piece is not waiting for selvage. Finish vertical cutting and put the piece on a pieces rack first.');
       return;
     }
     setJob(match);
@@ -96,31 +97,21 @@ export default function SelvageCuttingPage() {
                 </div>
               ))}
             </div>
-            <form
-              className="mb-4 flex flex-wrap items-center gap-2"
-              onSubmit={(event) => {
-                event.preventDefault();
-                openScanned(scan);
+            <ScanToOpen
+              id="pieceScan"
+              label="Piece barcode"
+              placeholder="Scan piece"
+              hint="Scan a piece that vertical cutting put on a pieces rack, or click a row. A piece still on the cutting machine will not open."
+              value={scan}
+              onChange={(value) => {
+                setScan(value);
+                setError('');
+              }}
+              onSubmit={(code) => {
+                openScanned(code);
                 setScan('');
               }}
-            >
-              <label className="text-[11px] font-bold text-[#495057]" htmlFor="pieceScan">
-                Piece barcode
-              </label>
-              <input
-                id="pieceScan"
-                aria-label="Piece barcode"
-                className="w-48 min-w-[120px] rounded border border-gray-200 px-3 py-1.5 text-[11px] font-medium text-[#495057] placeholder:text-gray-400 focus:border-purple-300 focus:ring-0"
-                value={scan}
-                autoComplete="off"
-                placeholder="Scan piece"
-                onChange={(event) => setScan(event.target.value)}
-                required
-              />
-              <button type="submit" className="rounded bg-purple-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm hover:bg-purple-700">
-                Open
-              </button>
-            </form>
+            />
             {error ? (
               <p className="mb-3 text-[12px] text-red-600" role="alert">
                 {error}
@@ -136,7 +127,7 @@ export default function SelvageCuttingPage() {
             )}
           </div>
         </div>
-        <SelvageJobDrawer piece={job} onClose={() => setJob(null)} onChanged={load} />
+        <SelvageJobDrawer piece={job} queue={[...board.results, ...board.active]} onClose={() => setJob(null)} onChanged={load} />
       </div>
     </RequireCrudPermission>
   );
