@@ -45,7 +45,7 @@ function confirmCopy(action: QcPendingAction): ConfirmCopy {
   if (action.kind === 'pass-lot') {
     return {
       title: `Pass lot ${action.lotNumber}?`,
-      message: 'Every roll on this lot that is not already rejected will be QC accepted, and the lot will be marked QC accepted.',
+      message: 'Rolls with a net weight above 0 that are not already rejected will be QC accepted. Rolls with no net weight stay in Pending QC rolls.',
       confirm: 'Pass lot',
       confirmClass: 'bg-green-600 hover:bg-green-700',
     };
@@ -53,7 +53,7 @@ function confirmCopy(action: QcPendingAction): ConfirmCopy {
   if (action.kind === 'reject-lot') {
     return {
       title: `Reject lot ${action.lotNumber}?`,
-      message: 'Every roll on this lot that is not already passed will be QC rejected, and the lot will be marked QC rejected.',
+      message: 'Rolls with a net weight above 0 that are not already passed will be QC rejected. Rolls with no net weight stay in Pending QC rolls.',
       confirm: 'Reject lot',
       confirmClass: 'bg-red-600 hover:bg-red-700',
     };

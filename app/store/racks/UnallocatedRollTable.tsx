@@ -49,7 +49,7 @@ export function UnallocatedRollTable({
       <div className="py-8 text-center">
         <i className="ri-inbox-line text-3xl text-gray-400" aria-hidden />
         <h3 className="mt-3 text-xs font-bold text-gray-900">No unallocated rolls</h3>
-        <p className="mt-1 text-xs text-gray-500">Pass the lot on Fabric QC first. Rolls already on a rack are not listed.</p>
+        <p className="mt-1 text-xs text-gray-500">Enter a net weight above 0 on Process first. Rolls already on a rack are not listed.</p>
       </div>
     );
   }

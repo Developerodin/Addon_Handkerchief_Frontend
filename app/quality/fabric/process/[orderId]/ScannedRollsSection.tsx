@@ -15,22 +15,33 @@ export interface ScannedRollsSectionProps {
 }
 
 /**
- * Saved pass and reject results, plus rolls scanned in this visit that are still pending.
+ * Date and time a person checked one roll.
+ */
+function formatCheckedAt(value?: string | null): string {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleString('en-IN');
+}
+
+/**
+ * Rolls someone scanned and passed or rejected. A lot pass does not add rows here.
  */
 export function ScannedRollsSection({ rolls, lines, busyBarcode, onPass, onReject, onRemove }: ScannedRollsSectionProps) {
   return (
     <section className="rounded border border-gray-200" aria-label="Roll QC">
       <header className="border-b border-gray-200 px-4 py-3">
         <h2 className="text-xs font-bold text-gray-800">Roll QC ({rolls.length})</h2>
+        <p className="mt-1 text-[11px] text-gray-500">Rolls checked one by one. Pass lot does not add rolls here.</p>
       </header>
       {rolls.length === 0 ? (
-        <p className="px-4 py-6 text-sm text-gray-500">Scan a roll barcode. Passed and rejected rolls stay here after you leave this page.</p>
+        <p className="px-4 py-6 text-sm text-gray-500">Scan a roll, then pass or reject it. The person and time stay on that roll after you leave this page.</p>
       ) : (
         <div className="overflow-x-auto">
           <table className="min-w-full border-collapse text-xs">
             <thead>
               <tr className="bg-gray-50 text-[10px] uppercase tracking-wide text-gray-500">
-                {['Roll', 'Barcode', 'Lot', 'Fabric', 'Sort No', 'QC', 'Actions'].map((label) => (
+                {['Roll', 'Barcode', 'Lot', 'Fabric', 'Sort No', 'QC', 'Checked by', 'Checked at', 'Actions'].map((label) => (
                   <th key={label} className="border border-gray-200 px-2 py-2 text-left">{label}</th>
                 ))}
               </tr>
@@ -48,6 +59,8 @@ export function ScannedRollsSection({ rolls, lines, busyBarcode, onPass, onRejec
                     <td className="border border-gray-200 px-2 py-2">
                       <span className={`inline-flex rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${qcStatusClass(status)}`}>{formatQcStatus(status)}</span>
                     </td>
+                    <td className="border border-gray-200 px-2 py-2">{roll.qcCheckedBy || '—'}</td>
+                    <td className="border border-gray-200 px-2 py-2 whitespace-nowrap">{formatCheckedAt(roll.qcCheckedAt)}</td>
                     <td className="border border-gray-200 px-2 py-2">
                       <div className="flex gap-2">
                         <button

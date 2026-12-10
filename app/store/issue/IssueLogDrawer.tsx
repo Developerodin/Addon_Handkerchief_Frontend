@@ -30,7 +30,7 @@ export function IssueLogDrawer({
               <tr>
                 <th className="px-3 py-2">Time</th>
                 <th className="px-3 py-2">User</th>
-                {!orderNumber ? <th className="px-3 py-2">Order</th> : null}
+                <th className="px-3 py-2">Order</th>
                 <th className="px-3 py-2">Article</th>
                 <th className="px-3 py-2">Fabric</th>
                 <th className="px-3 py-2">Barcode</th>
@@ -45,8 +45,14 @@ export function IssueLogDrawer({
                 <tr key={row.id} className="border-t border-gray-100">
                   <td className="px-3 py-2 text-[#111827]">{formatIssueTime(row.createdAt)}</td>
                   <td className="px-3 py-2 text-[#111827]">{row.userName || '—'}</td>
-                  {!orderNumber ? <td className="px-3 py-2 text-[#111827]">{row.orderNumber || '—'}</td> : null}
-                  <td className="px-3 py-2 text-[#111827]">{articleLabel(row.factoryCode, row.articleName)}</td>
+                  <td className="px-3 py-2 text-[#111827]">
+                    <span className="block">{row.orderNumber || '—'}</span>
+                    <span className="mt-0.5 block font-mono text-[11px] text-[#4B5563]" title={row.orderId}>{row.orderId || '—'}</span>
+                  </td>
+                  <td className="px-3 py-2 text-[#111827]">
+                    <span className="block">{articleLabel(row.factoryCode, row.articleName)}</span>
+                    <span className="mt-0.5 block font-mono text-[11px] text-[#4B5563]" title={row.lineId}>{row.lineId || '—'}</span>
+                  </td>
                   <td className="px-3 py-2 text-[#111827]">{row.fabricName || '—'}</td>
                   <td className="px-3 py-2 font-bold text-[#111827]">{row.barcode}</td>
                   <td className="px-3 py-2 text-[#111827]">{row.grossWeight == null ? '—' : formatKg(row.grossWeight)}</td>

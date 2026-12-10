@@ -164,7 +164,7 @@ export function RackLayout() {
               id="scan-roll"
               ref={scanInputRef}
               value={scan}
-              placeholder="Scan QC-passed roll barcode"
+              placeholder="Scan roll barcode"
               aria-label="Scan roll barcode"
               className="w-full rounded-md border border-gray-200 py-2 pl-9 pr-3 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
               onChange={(event) => setScan(event.target.value)}

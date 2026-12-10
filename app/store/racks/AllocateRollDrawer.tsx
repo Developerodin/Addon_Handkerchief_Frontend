@@ -16,7 +16,7 @@ export interface AllocateRollDrawerProps {
 }
 
 /**
- * Puts one QC-passed roll onto an existing storage rack.
+ * Puts one weighed roll onto an existing storage rack.
  */
 export function AllocateRollDrawer({ roll, onClose, onSaved }: AllocateRollDrawerProps) {
   const [racks, setRacks] = useState<RackOption[]>([]);

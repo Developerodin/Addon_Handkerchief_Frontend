@@ -16,7 +16,7 @@ export function PlaceRollDrawer({ roll, onClose, onPlaced }: PlaceRollDrawerProp
   const [rackCode, setRackCode] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
-  const blocked = roll.qcStatus !== 'passed';
+  const blocked = !(Number(roll.netWeight) > 0);
 
   /**
    * Resolves the rack barcode and writes the stock movement.
@@ -59,7 +59,7 @@ export function PlaceRollDrawer({ roll, onClose, onPlaced }: PlaceRollDrawerProp
               <p className="font-mono text-[11px] text-gray-500">{roll.barcode}</p>
               <p className="mt-1 text-xs text-gray-600">{roll.fabricName || 'Fabric'} · {roll.colourName || '—'} · lot {roll.receivedLotNumber || '—'}</p>
             </div>
-            {blocked ? <p className="text-sm text-red-600" role="alert">Only a QC-passed roll can be stored.</p> : null}
+            {blocked ? <p className="text-sm text-red-600" role="alert">Net weight must be greater than 0.</p> : null}
             <label className="block">
               <span className="mb-1 block text-sm font-medium text-gray-700">Rack barcode</span>
               <input

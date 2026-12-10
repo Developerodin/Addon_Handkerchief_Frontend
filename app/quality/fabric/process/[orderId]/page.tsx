@@ -9,9 +9,10 @@ import { factoryRequest, PurchaseOrderRow, RollRow } from '@/shared/services/fac
 import { formatInr } from '@/app/store/purchase-orders/add/purchaseOrderFormModel';
 import { orderTotal } from '@/app/store/po-received/goodsReceivedModel';
 import { UiStatusBadge } from '@/shared/components/ui';
-import { activeReceivedLots, LotQcAction, receivedQuantity, visibleQcRolls } from '../../fabricQcLots';
+import { activeReceivedLots, LotQcAction, receivedQuantity, rollHasNetWeight, visibleQcRolls } from '../../fabricQcLots';
 import { FabricQcHistorySection } from './FabricQcHistorySection';
 import { FabricQcLotCard } from './FabricQcLotCard';
+import { PendingQcRollsAccordion } from './PendingQcRollsAccordion';
 import { QcActionConfirm, QcPendingAction } from './QcActionConfirm';
 import { ScannedRollsSection } from './ScannedRollsSection';
 
@@ -114,6 +115,11 @@ function FabricQcProcessPage() {
       focusScan();
       return;
     }
+    if (!rollHasNetWeight(found)) {
+      toast.error('Net weight must be greater than 0');
+      focusScan();
+      return;
+    }
     setScanned((current) => (current.some((roll) => roll.id === found.id) ? current : [...current, found]));
     setScan('');
     toast.success(found.rollCode || found.barcode);
@@ -124,6 +130,10 @@ function FabricQcProcessPage() {
    * Writes one roll's QC status and keeps it in the scanned list. The lot stays pending.
    */
   const saveRoll = async (roll: RollRow, action: 'pass' | 'reject'): Promise<boolean> => {
+    if (!rollHasNetWeight(roll)) {
+      toast.error('Net weight must be greater than 0');
+      return false;
+    }
     setRollBusy(roll.barcode);
     setError('');
     try {
@@ -131,7 +141,14 @@ function FabricQcProcessPage() {
         method: 'POST',
         body: JSON.stringify({ poId: orderId, barcode: roll.barcode }),
       });
-      const next = { ...roll, ...saved, qcStatus: action === 'pass' ? 'passed' as const : 'rejected' as const };
+      const next = {
+        ...roll,
+        ...saved,
+        qcStatus: action === 'pass' ? 'passed' as const : 'rejected' as const,
+        manualQc: true,
+        qcCheckedBy: saved.qcCheckedBy || roll.qcCheckedBy || '',
+        qcCheckedAt: saved.qcCheckedAt || new Date().toISOString(),
+      };
       setRolls((current) => current.map((row) => (row.id === roll.id ? next : row)));
       setScanned((current) => current.map((row) => (row.id === roll.id ? next : row)));
       toast.success(`${roll.rollCode || roll.barcode} ${action === 'pass' ? 'passed' : 'rejected'}`);
@@ -265,6 +282,7 @@ function FabricQcProcessPage() {
                       deciding={deciding === lot.lotNumber}
                       onDecide={askLot}
                     />
+                    <PendingQcRollsAccordion lotNumber={lot.lotNumber} rolls={rollsByLot.get(lot.lotNumber) || []} />
                   </div>
                 )) : <p className="text-sm text-gray-500">No received lots yet. Record them on PO received.</p>}
               </section>

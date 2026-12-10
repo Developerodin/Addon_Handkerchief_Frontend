@@ -503,7 +503,7 @@ function PacklistEntry({
         <table className="min-w-full border-collapse">
           <thead>
             <tr>
-              {['PO items', 'Packing #', 'Courier', 'Courier #', 'Vehicle #', 'Challan #', 'Dispatch', 'Est. delivery', 'Rolls', 'Wt (kg)', 'Total qty'].map((label, column) => (
+              {['PO items', 'Packing #', 'Courier name', 'Courier number', 'Vehicle #', 'Challan #', 'Dispatch', 'Est. delivery', 'Rolls', 'Wt (kg)', 'Total qty'].map((label, column) => (
                 <th key={label} className={cell}>{label}{column === 0 || column === 1 || column === 2 || (column >= 6 && column <= 9) ? ' *' : ''}</th>
               ))}
             </tr>
@@ -545,7 +545,7 @@ function PacklistEntry({
                 ) : null}
               </td>
               <td className="border border-gray-300 p-0"><input aria-label="Packing number" className={inputClass} value={entry.packingNumber} onChange={(event) => onChange({ packingNumber: event.target.value })} /></td>
-              <td className="border border-gray-300 p-0"><input aria-label="Courier" className={inputClass} value={entry.courierName} onChange={(event) => onChange({ courierName: event.target.value })} /></td>
+              <td className="border border-gray-300 p-0"><input aria-label="Courier name" className={inputClass} value={entry.courierName} onChange={(event) => onChange({ courierName: event.target.value })} /></td>
               <td className="border border-gray-300 p-0"><input aria-label="Courier number" className={inputClass} value={entry.courierNumber} onChange={(event) => onChange({ courierNumber: event.target.value })} /></td>
               <td className="border border-gray-300 p-0"><input aria-label="Vehicle number" className={inputClass} value={entry.vehicleNumber} onChange={(event) => onChange({ vehicleNumber: event.target.value })} /></td>
               <td className="border border-gray-300 p-0"><input aria-label="Challan number" className={inputClass} value={entry.challanNumber} onChange={(event) => onChange({ challanNumber: event.target.value })} /></td>

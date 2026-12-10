@@ -18,7 +18,7 @@ const TABS: Array<{ id: StorageTab; label: string }> = [
 ];
 
 /**
- * Fabric storage. QC-passed rolls start unallocated, then move onto a rack.
+ * Fabric storage. Weighed rolls of any QC status start unallocated, then move onto a rack.
  */
 export default function FabricStoragePage() {
   const [tab, setTab] = useState<StorageTab>('unallocated');

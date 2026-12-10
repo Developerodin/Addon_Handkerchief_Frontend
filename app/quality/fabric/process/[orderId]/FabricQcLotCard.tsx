@@ -19,7 +19,7 @@ export interface FabricQcLotCardProps {
 }
 
 /**
- * Received lot summary. Pass approves every roll that was not rejected. Reject and hold cover the lot.
+ * Received lot summary. Pass and reject skip rolls with no net weight. Those stay in Pending QC rolls.
  */
 export function FabricQcLotCard({ index, orderId, lot, lines, rolls, deciding, onDecide }: FabricQcLotCardProps) {
   const [remarks, setRemarks] = useState(lot.qcRemarks || '');

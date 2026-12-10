@@ -11,7 +11,7 @@ import { isAmountQuery, SelectPurchaseOrderDrawer } from './SelectPurchaseOrderD
 import { UnallocatedRollTable } from './UnallocatedRollTable';
 
 /**
- * QC-passed rolls that are not on a rack yet. Pick a purchase order, then allocate.
+ * Weighed rolls of any QC status that are not on a rack yet. Pick a purchase order, then allocate.
  */
 export function UnallocatedRolls() {
   const initial = defaultQcRange();
@@ -52,7 +52,7 @@ export function UnallocatedRolls() {
     }
     let cancelled = false;
     setLoadingRolls(true);
-    factoryRequest<PageResult<RollRow>>(`/store/rolls?poId=${poId}&qcStatus=passed&status=received&limit=100`)
+    factoryRequest<PageResult<RollRow>>(`/store/rolls?poId=${poId}&status=received&weighed=1&limit=100`)
       .then((data) => {
         if (!cancelled) setRolls(data.results || []);
       })
@@ -72,7 +72,7 @@ export function UnallocatedRolls() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-sm font-bold text-gray-800">Unallocated rolls</h2>
-          <p className="text-[11px] text-gray-500">Purchase orders that are received. Only QC-accepted rolls that are not on a rack are listed.</p>
+          <p className="text-[11px] text-gray-500">Purchase orders that are received. Rolls with a net weight above 0 that are not on a rack are listed.</p>
         </div>
         <button type="button" className="rounded border border-gray-300 px-3 py-1.5 text-[11px] font-bold text-gray-700" onClick={() => orders.reload()}>
           Refresh

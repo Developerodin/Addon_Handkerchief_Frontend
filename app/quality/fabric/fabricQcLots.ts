@@ -72,16 +72,30 @@ export function receivedQuantity(order: PurchaseOrderRow): number {
 }
 
 /**
- * Passed and rejected rolls stay after a refresh. Pending rows are only the ones scanned this visit.
+ * A roll can be QC'd only after Process has stored a net weight above 0.
+ */
+export function rollHasNetWeight(roll: RollRow): boolean {
+  return Number(roll.netWeight) > 0;
+}
+
+/**
+ * Rolls a lot pass or reject leaves pending because they have no net weight.
+ */
+export function pendingQcRolls(rolls: RollRow[]): RollRow[] {
+  return rolls.filter((roll) => !rollHasNetWeight(roll) && roll.qcStatus !== 'passed' && roll.qcStatus !== 'rejected');
+}
+
+/**
+ * Rolls a person passed or rejected by scanning. A lot pass does not put rolls here.
+ * Pending rows are only the ones scanned this visit and not yet decided.
  */
 export function visibleQcRolls(saved: RollRow[], session: RollRow[]): RollRow[] {
   const byId = new Map<string, RollRow>();
   saved.forEach((roll) => {
-    if (roll.qcStatus === 'passed' || roll.qcStatus === 'rejected') byId.set(roll.id, roll);
+    if (roll.manualQc) byId.set(roll.id, roll);
   });
   session.forEach((row) => {
     const fresh = saved.find((roll) => roll.id === row.id) || row;
-    if (fresh.qcStatus === 'passed' || fresh.qcStatus === 'rejected' || byId.has(fresh.id)) return;
     byId.set(fresh.id, fresh);
   });
   return [...byId.values()];

@@ -155,6 +155,10 @@ export interface RollRow {
   receivedLocked?: boolean;
   receivedDate?: string | null;
   qcStatus?: 'pending' | 'passed' | 'rejected' | 'held';
+  /** True when someone passed or rejected this roll from the scan box, not from Pass lot. */
+  manualQc?: boolean;
+  qcCheckedBy?: string;
+  qcCheckedAt?: string | null;
   poNumber?: string;
   rackCode?: string;
   lastUser?: string;
