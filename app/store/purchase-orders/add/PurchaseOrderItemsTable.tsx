@@ -334,7 +334,7 @@ function FabricSuggestMenu({ anchorRef, line, suggestions, onPick }: FabricSugge
       const node = anchorRef.current;
       if (!node) return;
       const rect = node.getBoundingClientRect();
-      setBox({ top: rect.bottom + 4, left: rect.left, width: rect.width });
+      setBox({ top: rect.bottom + 4, left: rect.left, width: Math.max(rect.width, 280) });
     };
     place();
     window.addEventListener('resize', place);
@@ -370,8 +370,15 @@ function FabricSuggestMenu({ anchorRef, line, suggestions, onPick }: FabricSugge
           >
             <span className="block text-[10px] font-medium text-gray-900">{fabric.name}</span>
             <span className="block text-[9px] text-gray-500">
-              {[fabricTypeLabel(fabric), fabricColorLabel(fabric), fabric.fabricSortNo].filter(Boolean).join(' · ') ||
-                'No type or colour'}
+              {[
+                fabricTypeLabel(fabric),
+                fabricColorLabel(fabric),
+                fabric.fabricSortNo,
+                fabric.millOldFabricSortNo ? `Old ${fabric.millOldFabricSortNo}` : '',
+                fabric.millNewFabricSortNo ? `New ${fabric.millNewFabricSortNo}` : '',
+              ]
+                .filter(Boolean)
+                .join(' · ') || 'No type or colour'}
             </span>
           </button>
         </li>

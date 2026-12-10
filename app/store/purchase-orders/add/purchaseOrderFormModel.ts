@@ -163,13 +163,22 @@ export function fabricsForSupplier(fabrics: FabricCatalog[], supplier?: FabricSu
 }
 
 /**
- * Name, type, and colour search. Empty query returns the first page of options.
+ * Name, type, colour, mill old, and mill new search. Empty query returns the first page of options.
  */
 export function filterFabrics(fabrics: FabricCatalog[], query: string): FabricCatalog[] {
   const needle = query.trim().toLowerCase();
   const rows = needle
     ? fabrics.filter((fabric) => {
-        const haystack = [fabric.name, fabricTypeLabel(fabric), fabricColorLabel(fabric)].join(' ').toLowerCase();
+        const haystack = [
+          fabric.name,
+          fabricTypeLabel(fabric),
+          fabricColorLabel(fabric),
+          fabric.millOldFabricSortNo,
+          fabric.millNewFabricSortNo,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
         return haystack.includes(needle);
       })
     : fabrics;
