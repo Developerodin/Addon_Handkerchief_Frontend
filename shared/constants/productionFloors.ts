@@ -8,6 +8,7 @@ export interface ProductionFloorOption {
 }
 
 const QC_FLOORS: ProductionFloorOption[] = [
+  { value: 'roll-validity', label: 'Roll validity' },
   { value: 'floor-check', label: 'Floor checks' },
   { value: 'final-qc', label: 'Final QC' },
   { value: 'final-checking', label: 'Final checking' },

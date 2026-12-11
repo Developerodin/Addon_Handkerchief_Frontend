@@ -8,7 +8,7 @@ import { FabricIssueFigures } from './FabricIssueFigures';
 import { IssueStatusBadge } from './IssueStatusBadge';
 
 /**
- * Orders in one fabric queue. The card shows issued rolls, issued weight, and metres left.
+ * Orders in one fabric queue. The card shows issued rolls, issued metres, and metres still to issue.
  */
 export function OrderRail({
   orders,

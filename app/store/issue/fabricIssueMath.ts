@@ -120,6 +120,7 @@ export function issueBadge(summary: FabricIssueSummary): { status: IssueStatus; 
 export function liveIssueSummary(order: ProductionOrderRow, issues: FabricIssueRow[], ready: boolean): FabricIssueSummary {
   if (!ready) return order.fabricIssue || EMPTY_ISSUE;
   const mine = issues.filter((row) => row.orderId === order.id);
+  const posted = issuedMetres(mine);
   const fromLines = Math.round(buildFabricLines(order, []).reduce((sum, line) => sum + line.requiredMetres, 0) * 1000) / 1000;
   const status = orderIssueStatus(order, issues);
   return {
@@ -127,6 +128,7 @@ export function liveIssueSummary(order: ProductionOrderRow, issues: FabricIssueR
     rolls: mine.length,
     weightKg: Math.round(issuedWeight(mine) * 100) / 100,
     requiredMetres: fromLines || order.fabricIssue?.requiredMetres || 0,
+    issuedMetres: posted.missing > 0 ? undefined : posted.metres,
   };
 }
 
@@ -175,4 +177,24 @@ export function issuesForLine(issues: FabricIssueRow[], lineId: string, bomLineI
  */
 export function issuedWeight(rows: FabricIssueRow[]): number {
   return rows.reduce((sum, row) => sum + (Number(row.netWeight) || 0), 0);
+}
+
+/**
+ * Metres recorded on the issued rolls. A roll with no metre reading is counted separately.
+ */
+export function issuedMetres(rows: FabricIssueRow[]): { metres: number; missing: number } {
+  let metres = 0;
+  let missing = 0;
+  rows.forEach((row) => {
+    if (row.qtyMeters == null) missing += 1;
+    else metres += Number(row.qtyMeters) || 0;
+  });
+  return { metres: Math.round(metres * 1000) / 1000, missing };
+}
+
+/**
+ * Metres of the bill still to issue. Negative means the rolls already passed the bill.
+ */
+export function metresLeft(required: number, issued: number): number {
+  return Math.round(((Number(required) || 0) - (Number(issued) || 0)) * 1000) / 1000;
 }

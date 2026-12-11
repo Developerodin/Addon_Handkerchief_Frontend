@@ -9,13 +9,15 @@ import {
   articleLabel,
   formatKg,
   formatMetres,
+  issuedMetres,
   issuedWeight,
   issuesForLine,
   lineStatus,
+  metresLeft,
 } from './fabricIssueMath';
 import { IssueStatusBadge } from './IssueStatusBadge';
 
-type SortKey = 'fabric' | 'required' | 'issued' | 'weight' | 'status';
+type SortKey = 'fabric' | 'required' | 'issued' | 'left' | 'weight' | 'status';
 
 const STATUS_RANK: Record<IssueStatus, number> = {
   'Not issued': 0,
@@ -24,7 +26,7 @@ const STATUS_RANK: Record<IssueStatus, number> = {
 };
 
 /**
- * Fabric lines for the selected article. Issued is a roll count. Required metres stay as reference.
+ * Fabric lines for the selected article. Issued and left are metres. The roll count sits under the issued metres.
  */
 export function FabricRequirementTable({
   lines,
@@ -93,10 +95,14 @@ export function FabricRequirementTable({
     {
       key: 'issued',
       label: 'Issued',
-      render: (line) => {
-        const count = issuesForLine(issues, line.lineId, line.bomLineId).length;
-        return <span className="text-sm font-bold text-[#111827]">{count === 1 ? '1 roll' : `${count} rolls`}</span>;
-      },
+      render: (line) => <IssuedCell rows={issuesForLine(issues, line.lineId, line.bomLineId)} />,
+    },
+    {
+      key: 'left',
+      label: 'Left',
+      render: (line) => (
+        <LeftCell required={line.requiredMetres} rows={issuesForLine(issues, line.lineId, line.bomLineId)} />
+      ),
     },
     {
       key: 'weight',
@@ -219,7 +225,11 @@ function sortLines(lines: FabricLineView[], issues: FabricIssueRow[], sortKey: S
 function compareLines(left: FabricLineView, right: FabricLineView, issues: FabricIssueRow[], sortKey: SortKey): number {
   if (sortKey === 'required') return left.requiredMetres - right.requiredMetres;
   if (sortKey === 'issued') {
-    return issuesForLine(issues, left.lineId, left.bomLineId).length - issuesForLine(issues, right.lineId, right.bomLineId).length;
+    return issuedMetres(issuesForLine(issues, left.lineId, left.bomLineId)).metres
+      - issuedMetres(issuesForLine(issues, right.lineId, right.bomLineId)).metres;
+  }
+  if (sortKey === 'left') {
+    return metresStill(left, issues) - metresStill(right, issues);
   }
   if (sortKey === 'weight') {
     return issuedWeight(issuesForLine(issues, left.lineId, left.bomLineId)) - issuedWeight(issuesForLine(issues, right.lineId, right.bomLineId));
@@ -230,4 +240,52 @@ function compareLines(left: FabricLineView, right: FabricLineView, issues: Fabri
     return STATUS_RANK[leftStatus] - STATUS_RANK[rightStatus];
   }
   return left.fabricName.localeCompare(right.fabricName);
+}
+
+/**
+ * Metres still to issue. A missing reading sorts as the full bill, since the leftover is unknown.
+ */
+function metresStill(line: FabricLineView, issues: FabricIssueRow[]): number {
+  const posted = issuedMetres(issuesForLine(issues, line.lineId, line.bomLineId));
+  if (posted.missing > 0) return line.requiredMetres;
+  return metresLeft(line.requiredMetres, posted.metres);
+}
+
+/**
+ * Issued metres, with the roll count under them.
+ */
+function IssuedCell({ rows }: { rows: FabricIssueRow[] }) {
+  const posted = issuedMetres(rows);
+  const rolls = rows.length === 1 ? '1 roll' : `${rows.length} rolls`;
+  return (
+    <span>
+      <span className="block text-sm font-bold tabular-nums text-[#111827]">{formatMetres(posted.metres)}</span>
+      <span className="block text-xs text-[#4B5563]">{rolls}</span>
+      {posted.missing > 0 ? (
+        <span className="block text-xs text-amber-800">
+          Metres missing on {posted.missing === 1 ? '1 roll' : `${posted.missing} rolls`}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+/**
+ * Metres of this fabric still to issue. Over-issue stays visible under a zero balance.
+ */
+function LeftCell({ required, rows }: { required: number; rows: FabricIssueRow[] }) {
+  const posted = issuedMetres(rows);
+  if (posted.missing > 0) {
+    return <span className="text-sm text-[#4B5563]">—</span>;
+  }
+  const left = metresLeft(required, posted.metres);
+  if (left < 0) {
+    return (
+      <span>
+        <span className="block text-sm font-bold tabular-nums text-[#111827]">0 m</span>
+        <span className="block text-xs text-amber-800">{formatMetres(-left)} over</span>
+      </span>
+    );
+  }
+  return <span className="text-sm font-bold tabular-nums text-[#111827]">{formatMetres(left)}</span>;
 }

@@ -306,6 +306,8 @@ export interface FabricIssueSummary {
   rolls: number;
   weightKg: number;
   requiredMetres: number;
+  /** Metres on the issued rolls. Absent until those rolls are loaded. */
+  issuedMetres?: number;
 }
 
 export interface ProductionOrderRow {

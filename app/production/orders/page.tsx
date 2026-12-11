@@ -348,12 +348,12 @@ export default function ProductionOrdersPage() {
                     key: 'fabric',
                     label: 'Fabric',
                     render: (row) => {
-                      const summary = row.fabricIssue || { status: 'not-issued' as const, rolls: 0, weightKg: 0, requiredMetres: 0 };
+                      const summary = row.fabricIssue || { status: 'not-issued' as const, rolls: 0, weightKg: 0, requiredMetres: 0, issuedMetres: 0 };
                       const badge = issueBadge(summary);
                       return (
                         <span className="grid gap-1">
                           <IssueStatusBadge status={badge.status} label={badge.label} />
-                          <FabricIssueFigures summary={summary} />
+                          <FabricIssueFigures summary={summary} orderQty={row.totalQty || row.targetQty || 0} />
                         </span>
                       );
                     },

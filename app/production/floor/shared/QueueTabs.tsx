@@ -5,7 +5,7 @@ import React, { useState } from 'react';
 const onClass = 'rounded bg-purple-600 px-3 py-1.5 text-[11px] font-bold text-white';
 const offClass = 'rounded border border-gray-200 bg-white px-3 py-1.5 text-[11px] font-bold text-[#495057] hover:bg-gray-50';
 
-export type QueueTab = 'upcoming' | 'received' | 'process' | 'completed';
+export type QueueTab = 'issued' | 'upcoming' | 'received' | 'process' | 'completed';
 
 /**
  * Switches a floor between waiting, on-station, and completed/transferred work.
@@ -15,14 +15,17 @@ export function QueueTabs({
   receivedCount,
   completedCount = 0,
   processCount,
+  issuedCount = 0,
   upcomingLabel = 'Upcoming',
   receivedLabel = 'Received',
   processLabel = 'Process bundles',
   completedLabel = 'Completed',
+  issuedLabel = 'Issued',
   upcoming,
   received,
   process,
   completed,
+  issued,
   activeTab,
   onTabChange,
 }: {
@@ -30,14 +33,17 @@ export function QueueTabs({
   receivedCount: number;
   completedCount?: number;
   processCount?: number;
+  issuedCount?: number;
   upcomingLabel?: string;
   receivedLabel?: string;
   processLabel?: string;
   completedLabel?: string;
+  issuedLabel?: string;
   upcoming: React.ReactNode;
   received: React.ReactNode;
   process?: React.ReactNode;
   completed?: React.ReactNode;
+  issued?: React.ReactNode;
   activeTab?: QueueTab;
   onTabChange?: (tab: QueueTab) => void;
 }) {
@@ -49,7 +55,9 @@ export function QueueTabs({
   };
 
   const showProcess = process !== undefined;
+  const showIssued = issued !== undefined;
   const panels: Record<QueueTab, { id: string; label: string; count: number; body: React.ReactNode }> = {
+    issued: { id: 'issued', label: issuedLabel, count: issuedCount, body: issued ?? <EmptyQueue text="No issued roll is waiting for a rack." /> },
     upcoming: { id: 'upcoming', label: upcomingLabel, count: upcomingCount, body: upcoming },
     received: { id: 'received', label: receivedLabel, count: receivedCount, body: received },
     process: {
@@ -66,9 +74,13 @@ export function QueueTabs({
     },
   };
 
-  const tabOrder: QueueTab[] = showProcess
-    ? ['upcoming', 'received', 'process', 'completed']
-    : ['upcoming', 'received', 'completed'];
+  const tabOrder: QueueTab[] = [
+    ...(showIssued ? (['issued'] as const) : []),
+    'upcoming',
+    'received',
+    ...(showProcess ? (['process'] as const) : []),
+    'completed',
+  ];
 
   return (
     <div>
