@@ -7,7 +7,8 @@ import { factoryRequest } from '@/shared/services/factoryApi';
 import { listProductionRacks, Machine, ProductionRack } from '@/shared/services/phase3CatalogService';
 import { floorEquipmentFilter } from '@/shared/constants/productionFloors';
 import { loadFloorMachines } from '../shared/floorCatalogCache';
-import { floorActionClass, groupSameJob, NextFloor, PickOrScan, racksOnFloor } from '../shared/floorStepUi';
+import { FloorActionModal, FloorDialog } from '../shared/FloorActionModal';
+import { floorActionClass, NextFloor, PickOrScan, rackDisplay, racksOnFloor } from '../shared/floorStepUi';
 import { HemPiece } from './types';
 
 const EMPTY_THREAD = { lines: [], perPiece: 0 };
@@ -17,12 +18,10 @@ const EMPTY_THREAD = { lines: [], perPiece: 0 };
  */
 export function HemJobDrawer({
   piece,
-  queue = [],
   onClose,
   onChanged,
 }: {
   piece: HemPiece | null;
-  queue?: HemPiece[];
   onClose: () => void;
   onChanged: () => Promise<void>;
 }) {
@@ -35,6 +34,7 @@ export function HemJobDrawer({
   const [racks, setRacks] = useState<ProductionRack[]>([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [dialog, setDialog] = useState<FloorDialog | null>(null);
   const thread = pieces[0]?.sewingThread || EMPTY_THREAD;
   const expected = thread.perPiece * pieces.length;
 
@@ -42,13 +42,13 @@ export function HemJobDrawer({
 
   useEffect(() => {
     if (!jobKey || !piece) return;
-    const pool = queue.length ? queue : [piece];
-    setPieces(groupSameJob(piece, pool));
+    setPieces([piece]);
     setStep(piece.status === 'in-work' ? 'away' : 'start');
     setRackCode(piece.rackCode || '');
     setMachineBarcode(piece.status === 'in-work' ? piece.machineBarcode || '' : '');
     setDestination('');
     setError('');
+    setDialog(null);
     Promise.all([
       loadFloorMachines(floorEquipmentFilter('vertical-hem')),
       listProductionRacks({ page: 1, limit: 200, status: 'active' }),
@@ -63,62 +63,120 @@ export function HemJobDrawer({
 
   if (!piece) return null;
   const nextRacks = racksOnFloor(racks, 'single-piece-cutting', 'pieces');
+  const barcode = piece.barcode;
 
   /**
-   * Moves the selected pieces from the rack onto the machine.
+   * Closes the prompt first. The job drawer closes only when that prompt is shut.
    */
-  const start = async () => {
+  const requestClose = () => {
+    if (loading) return;
+    if (dialog) {
+      setDialog(null);
+      return;
+    }
+    onClose();
+  };
+
+  /**
+   * Asks before this one piece leaves its rack.
+   */
+  const askStart = () => {
+    if (!rackCode.trim()) {
+      setDialog({ kind: 'error', message: 'This piece is not on a rack. Finish half moon and put it away first.' });
+      return;
+    }
+    if (!machineBarcode.trim()) {
+      setDialog({ kind: 'error', message: 'Pick or scan a machine first.' });
+      return;
+    }
+    setDialog({
+      kind: 'confirm',
+      action: 'start',
+      title: 'Start this piece?',
+      message: `${barcode} will leave rack ${rackCode.trim()} and start vertical hemming on ${machineBarcode.trim()}. Other pieces stay on the rack until you open them.`,
+      confirm: 'Start piece',
+    });
+  };
+
+  /**
+   * Takes this piece off the rack onto the machine.
+   */
+  const confirmStart = async () => {
     setLoading(true);
     setError('');
     try {
       await factoryRequest('/production/vertical-hem/start', {
         method: 'POST',
         body: JSON.stringify({
-          pieceBarcodes: pieces.map((row) => row.barcode),
+          pieceBarcodes: [barcode],
           rackCode: rackCode.trim(),
           machineBarcode: machineBarcode.trim(),
         }),
       });
       setStep('away');
       setDestination('');
+      setDialog({
+        kind: 'success',
+        title: 'Piece is on the machine',
+        message: `${barcode} left the rack. Finish the hem, then put this piece on a single-piece rack.`,
+      });
       await onChanged();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not start vertical hemming');
+      setDialog({ kind: 'error', message: err instanceof Error ? err.message : 'Could not start vertical hemming' });
     } finally {
       setLoading(false);
     }
   };
 
   /**
-   * Records the hem, the thread used, and the rack the pieces go back to.
+   * Asks before this piece goes onto the next rack.
    */
-  const place = async () => {
+  const askPlace = () => {
     if (!destination.trim()) {
-      setError('Rack is required');
+      setDialog({ kind: 'error', message: 'Pick or scan a single piece rack first.' });
       return;
     }
+    setDialog({
+      kind: 'confirm',
+      action: 'place',
+      title: 'Place this piece?',
+      message: `${barcode} will go on single piece rack ${rackDisplay(nextRacks, destination)}. Thread used: ${expected}.`,
+      confirm: 'Place piece',
+    });
+  };
+
+  /**
+   * Records the hem, the thread used, and the rack this piece goes back to.
+   */
+  const confirmPlace = async () => {
     setLoading(true);
     setError('');
     try {
       await factoryRequest('/production/vertical-hem/place', {
         method: 'POST',
         body: JSON.stringify({
-          pieceBarcodes: pieces.map((row) => row.barcode),
+          pieceBarcodes: [barcode],
           rackCode: destination.trim(),
           threadQuantity: expected,
         }),
       });
       setStep('done');
+      setDialog({
+        kind: 'success',
+        title: 'Piece placed',
+        message: `${barcode} is on ${rackDisplay(nextRacks, destination)}.`,
+      });
       await onChanged();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not put pieces on the rack');
+      setDialog({ kind: 'error', message: err instanceof Error ? err.message : 'Could not put this piece on the rack' });
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <FactoryDrawer open title="Vertical hemming" subtitle={piece.orderNumber || piece.orderId.slice(-6)} onClose={onClose}>
+    <>
+    <FactoryDrawer open title="Vertical hemming" subtitle={piece.orderNumber || piece.orderId.slice(-6)} onClose={requestClose}>
       <DrawerSection title="Pieces">
         <ul className="grid gap-2 p-3">
           {pieces.map((row) => (
@@ -129,16 +187,14 @@ export function HemJobDrawer({
           ))}
         </ul>
       </DrawerSection>
-      {pieces.length > 1 ? (
-        <p className="px-3 text-[12px] text-gray-600">These {pieces.length} pieces move together. One start, one rack.</p>
-      ) : null}
+      <p className="px-3 text-[12px] text-gray-600">This floor works one piece at a time. Open the next barcode when this one is back on a rack.</p>
       {step === 'start' ? (
         <DrawerSection title="Start">
           <form
             className="grid gap-3 p-3"
             onSubmit={(event) => {
               event.preventDefault();
-              start().catch(() => undefined);
+              askStart();
             }}
           >
             <label className="text-[11px] font-bold text-[#495057]" htmlFor="hemRack">
@@ -165,9 +221,9 @@ export function HemJobDrawer({
               type="submit"
               className={floorActionClass}
               disabled={loading || !machineBarcode.trim()}
-              title={machineBarcode.trim() ? 'Start vertical hemming' : 'Pick or scan a machine first'}
+              title={machineBarcode.trim() ? 'Confirm starting this piece' : 'Pick or scan a machine first'}
             >
-              Start {pieces.length > 1 ? `${pieces.length} pieces` : ''}
+              Start this piece
             </button>
           </form>
         </DrawerSection>
@@ -178,10 +234,10 @@ export function HemJobDrawer({
             className="grid gap-3 p-3"
             onSubmit={(event) => {
               event.preventDefault();
-              place().catch(() => undefined);
+              askPlace();
             }}
           >
-            <p className="text-[12px] text-gray-600">The hem is done. Thread comes from the order. Put the pieces on a single-piece rack.</p>
+            <p className="text-[12px] text-gray-600">The hem is done. Thread comes from the order. Put this piece on a single-piece rack. Confirm before it moves.</p>
             {thread.lines.length ? (
               <ul className="grid gap-1 text-[12px] text-gray-700">
                 {thread.lines.map((line) => (
@@ -227,9 +283,9 @@ export function HemJobDrawer({
               type="submit"
               className={floorActionClass}
               disabled={loading || !destination.trim()}
-              title={destination.trim() ? 'Put the pieces on this rack' : 'Pick or scan a single piece rack first'}
+              title={destination.trim() ? 'Confirm placing this piece' : 'Pick or scan a single piece rack first'}
             >
-              Put away
+              Place this piece
             </button>
           </form>
         </DrawerSection>
@@ -237,7 +293,7 @@ export function HemJobDrawer({
       {step === 'done' ? (
         <DrawerSection title="Done">
           <div className="grid gap-3 p-3">
-            <p className="text-[12px] text-gray-800">Pieces are on the rack.</p>
+            <p className="text-[12px] text-gray-800">This piece is on the single piece rack.</p>
             <NextFloor href="/production/floor/bundle" label="Single piece cutting" />
             <button type="button" className={floorActionClass} onClick={onClose}>
               Close
@@ -251,5 +307,18 @@ export function HemJobDrawer({
         </p>
       ) : null}
     </FactoryDrawer>
+    <FloorActionModal
+      dialog={dialog}
+      busy={loading}
+      onConfirm={() => {
+        if (dialog?.kind !== 'confirm') return;
+        const run = dialog.action === 'start' ? confirmStart : confirmPlace;
+        run().catch(() => undefined);
+      }}
+      onClose={() => {
+        if (!loading) setDialog(null);
+      }}
+    />
+    </>
   );
 }

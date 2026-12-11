@@ -127,7 +127,7 @@ export default function SelvageCuttingPage() {
             )}
           </div>
         </div>
-        <SelvageJobDrawer piece={job} queue={[...board.results, ...board.active]} onClose={() => setJob(null)} onChanged={load} />
+        <SelvageJobDrawer piece={job} onClose={() => setJob(null)} onChanged={load} />
       </div>
     </RequireCrudPermission>
   );

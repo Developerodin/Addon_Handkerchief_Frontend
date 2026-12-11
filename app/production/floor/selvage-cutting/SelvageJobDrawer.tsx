@@ -7,7 +7,8 @@ import { factoryRequest } from '@/shared/services/factoryApi';
 import { listProductionRacks, Machine, ProductionRack } from '@/shared/services/phase3CatalogService';
 import { floorEquipmentFilter } from '@/shared/constants/productionFloors';
 import { loadFloorMachines } from '../shared/floorCatalogCache';
-import { floorActionClass, groupSameJob, NextFloor, PickOrScan, racksOnFloor } from '../shared/floorStepUi';
+import { FloorActionModal, FloorDialog } from '../shared/FloorActionModal';
+import { floorActionClass, NextFloor, PickOrScan, rackDisplay, racksOnFloor } from '../shared/floorStepUi';
 import { SelvagePiece } from './types';
 
 /**
@@ -15,12 +16,10 @@ import { SelvagePiece } from './types';
  */
 export function SelvageJobDrawer({
   piece,
-  queue = [],
   onClose,
   onChanged,
 }: {
   piece: SelvagePiece | null;
-  queue?: SelvagePiece[];
   onClose: () => void;
   onChanged: () => Promise<void>;
 }) {
@@ -33,18 +32,19 @@ export function SelvageJobDrawer({
   const [racks, setRacks] = useState<ProductionRack[]>([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [dialog, setDialog] = useState<FloorDialog | null>(null);
 
   const jobKey = piece?.barcode || '';
 
   useEffect(() => {
     if (!jobKey || !piece) return;
-    const pool = queue.length ? queue : [piece];
-    setPieces(groupSameJob(piece, pool));
+    setPieces([piece]);
     setStep(piece.status === 'in-work' ? 'away' : 'start');
     setRackCode(piece.rackCode || '');
     setMachineBarcode(piece.status === 'in-work' ? piece.machineBarcode || '' : '');
     setDestination('');
     setError('');
+    setDialog(null);
     Promise.all([
       loadFloorMachines(floorEquipmentFilter('selvage')),
       listProductionRacks({ page: 1, limit: 200, status: 'active' }),
@@ -59,61 +59,119 @@ export function SelvageJobDrawer({
 
   if (!piece) return null;
   const nextRacks = racksOnFloor(racks, 'half-moon', 'pieces');
+  const barcode = piece.barcode;
 
   /**
-   * Moves the selected pieces from the rack onto the table.
+   * Closes the prompt first. The job drawer closes only when that prompt is shut.
    */
-  const start = async () => {
+  const requestClose = () => {
+    if (loading) return;
+    if (dialog) {
+      setDialog(null);
+      return;
+    }
+    onClose();
+  };
+
+  /**
+   * Asks before this one piece leaves its rack.
+   */
+  const askStart = () => {
+    if (!rackCode.trim()) {
+      setDialog({ kind: 'error', message: 'This piece is not on a rack. Put it away from vertical cutting first.' });
+      return;
+    }
+    if (!machineBarcode.trim()) {
+      setDialog({ kind: 'error', message: 'Pick or scan a table first.' });
+      return;
+    }
+    setDialog({
+      kind: 'confirm',
+      action: 'start',
+      title: 'Start this piece?',
+      message: `${barcode} will leave rack ${rackCode.trim()} and start selvage on ${machineBarcode.trim()}. Other pieces stay on the rack until you open them.`,
+      confirm: 'Start piece',
+    });
+  };
+
+  /**
+   * Takes this piece off the rack onto the table.
+   */
+  const confirmStart = async () => {
     setLoading(true);
     setError('');
     try {
       await factoryRequest('/production/selvage/start', {
         method: 'POST',
         body: JSON.stringify({
-          pieceBarcodes: pieces.map((row) => row.barcode),
+          pieceBarcodes: [barcode],
           rackCode: rackCode.trim(),
           machineBarcode: machineBarcode.trim(),
         }),
       });
       setStep('away');
       setDestination('');
+      setDialog({
+        kind: 'success',
+        title: 'Piece is on the table',
+        message: `${barcode} left the rack. Finish the selvage cut, then put this piece on a half moon rack.`,
+      });
       await onChanged();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not start selvage');
+      setDialog({ kind: 'error', message: err instanceof Error ? err.message : 'Could not start selvage' });
     } finally {
       setLoading(false);
     }
   };
 
   /**
-   * Records the edge cut and the rack the pieces go back to.
+   * Asks before this piece goes onto the next rack.
    */
-  const place = async () => {
+  const askPlace = () => {
     if (!destination.trim()) {
-      setError('Rack is required');
+      setDialog({ kind: 'error', message: 'Pick or scan a half moon rack first.' });
       return;
     }
+    setDialog({
+      kind: 'confirm',
+      action: 'place',
+      title: 'Place this piece?',
+      message: `${barcode} will go on half moon rack ${rackDisplay(nextRacks, destination)}.`,
+      confirm: 'Place piece',
+    });
+  };
+
+  /**
+   * Records the edge cut and the rack this piece goes back to.
+   */
+  const confirmPlace = async () => {
     setLoading(true);
     setError('');
     try {
       await factoryRequest('/production/selvage/place', {
         method: 'POST',
         body: JSON.stringify({
-          pieceBarcodes: pieces.map((row) => row.barcode),
+          pieceBarcodes: [barcode],
           rackCode: destination.trim(),
         }),
       });
       setStep('done');
+      setDialog({
+        kind: 'success',
+        title: 'Piece placed',
+        message: `${barcode} is on ${rackDisplay(nextRacks, destination)}.`,
+      });
       await onChanged();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not put pieces on the rack');
+      setDialog({ kind: 'error', message: err instanceof Error ? err.message : 'Could not put this piece on the rack' });
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <FactoryDrawer open title="Selvage cutting" subtitle={piece.orderNumber || piece.orderId.slice(-6)} onClose={onClose}>
+    <>
+    <FactoryDrawer open title="Selvage cutting" subtitle={piece.orderNumber || piece.orderId.slice(-6)} onClose={requestClose}>
       <DrawerSection title="Pieces">
         <ul className="grid gap-2 p-3">
           {pieces.map((row) => (
@@ -124,16 +182,14 @@ export function SelvageJobDrawer({
           ))}
         </ul>
       </DrawerSection>
-      {pieces.length > 1 ? (
-        <p className="px-3 text-[12px] text-gray-600">These {pieces.length} pieces move together. One start, one rack.</p>
-      ) : null}
+      <p className="px-3 text-[12px] text-gray-600">This floor works one piece at a time. Open the next barcode when this one is back on a rack.</p>
       {step === 'start' ? (
         <DrawerSection title="Start">
           <form
             className="grid gap-3 p-3"
             onSubmit={(event) => {
               event.preventDefault();
-              start().catch(() => undefined);
+              askStart();
             }}
           >
             <label className="text-[11px] font-bold text-[#495057]" htmlFor="currentRack">
@@ -160,9 +216,9 @@ export function SelvageJobDrawer({
               type="submit"
               className={floorActionClass}
               disabled={loading || !machineBarcode.trim()}
-              title={machineBarcode.trim() ? 'Start selvage on this table' : 'Pick or scan a table first'}
+              title={machineBarcode.trim() ? 'Confirm starting this piece' : 'Pick or scan a table first'}
             >
-              Start {pieces.length > 1 ? `${pieces.length} pieces` : ''}
+              Start this piece
             </button>
           </form>
         </DrawerSection>
@@ -173,10 +229,10 @@ export function SelvageJobDrawer({
             className="grid gap-3 p-3"
             onSubmit={(event) => {
               event.preventDefault();
-              place().catch(() => undefined);
+              askPlace();
             }}
           >
-            <p className="text-[12px] text-gray-600">Edges are cut. Put these pieces on a half moon rack.</p>
+            <p className="text-[12px] text-gray-600">The edge is cut. Put this piece on a half moon rack. Confirm before it moves.</p>
             <PickOrScan
               id="destinationRack"
               label="Half moon rack"
@@ -197,9 +253,9 @@ export function SelvageJobDrawer({
               type="submit"
               className={floorActionClass}
               disabled={loading || !destination.trim()}
-              title={destination.trim() ? 'Put the pieces on this rack' : 'Pick or scan a half moon rack first'}
+              title={destination.trim() ? 'Confirm placing this piece' : 'Pick or scan a half moon rack first'}
             >
-              Put away
+              Place this piece
             </button>
           </form>
         </DrawerSection>
@@ -207,7 +263,7 @@ export function SelvageJobDrawer({
       {step === 'done' ? (
         <DrawerSection title="Done">
           <div className="grid gap-3 p-3">
-            <p className="text-[12px] text-gray-800">Pieces are on the rack.</p>
+            <p className="text-[12px] text-gray-800">This piece is on the half moon rack.</p>
             <NextFloor href="/production/floor/half-moon" label="Half moon cutting" />
             <button type="button" className={floorActionClass} onClick={onClose}>
               Close
@@ -221,5 +277,18 @@ export function SelvageJobDrawer({
         </p>
       ) : null}
     </FactoryDrawer>
+    <FloorActionModal
+      dialog={dialog}
+      busy={loading}
+      onConfirm={() => {
+        if (dialog?.kind !== 'confirm') return;
+        const run = dialog.action === 'start' ? confirmStart : confirmPlace;
+        run().catch(() => undefined);
+      }}
+      onClose={() => {
+        if (!loading) setDialog(null);
+      }}
+    />
+    </>
   );
 }

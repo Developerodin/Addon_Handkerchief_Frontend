@@ -313,6 +313,7 @@ const BaseMenuItems: any = [
     path: "/production",
     children: [
       { title: "Orders", type: "link", path: "/production/orders", active: false, selected: false },
+      { title: "Roll validity", type: "link", path: "/production/roll-qc", active: false, selected: false },
       { title: "Vertical cutting", type: "link", path: "/production/floor/vertical-cutting", active: false, selected: false },
       { title: "Selvage cutting", type: "link", path: "/production/floor/selvage-cutting", active: false, selected: false },
       { title: "Half moon cutting", type: "link", path: "/production/floor/half-moon", active: false, selected: false },

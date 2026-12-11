@@ -36,6 +36,7 @@ const CRUD_ACTIONS = [
 type TopKey = 'Dashboard' | 'Users' | 'Revision review' | FactoryScreenKey;
 
 const PRODUCTION_FLOORS: FactoryScreenKey[] = [
+  'Production / Roll validity',
   'Production / Vertical cutting',
   'Production / Selvage cutting',
   'Production / Half moon cutting',

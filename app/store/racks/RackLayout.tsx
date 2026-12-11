@@ -33,6 +33,8 @@ export function RackLayout() {
   const [scan, setScan] = useState('');
   const [scanning, setScanning] = useState(false);
   const [placing, setPlacing] = useState<RollRow | null>(null);
+  const [fromRack, setFromRack] = useState('');
+  const [relocateAsk, setRelocateAsk] = useState<{ roll: RollRow; rackCode: string } | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [pickOpen, setPickOpen] = useState(false);
@@ -44,7 +46,7 @@ export function RackLayout() {
   const [boardStatus, setBoardStatus] = useState<RackBoardStatus>('loading');
   const [error, setError] = useState('');
   const scanInputRef = useRef<HTMLInputElement>(null);
-  const drawerOpen = Boolean(active || placing || addOpen || reportOpen || pickOpen || printRacks);
+  const drawerOpen = Boolean(active || placing || addOpen || reportOpen || pickOpen || printRacks || relocateAsk);
 
   /**
    * Keeps the barcode scanner in the roll field whenever no drawer is covering the page.
@@ -94,11 +96,19 @@ export function RackLayout() {
   const confirmScan = async (event: React.FormEvent) => {
     event.preventDefault();
     const code = scan.trim();
-    if (!code) return;
+    if (!code || relocateAsk) return;
     setScanning(true);
     setError('');
     try {
-      const data = await factoryRequest<{ roll: RollRow }>(`/store/rolls/track/${encodeURIComponent(code)}`);
+      const data = await factoryRequest<{ roll: RollRow; stored?: boolean; rackCode?: string }>(
+        `/store/rolls/track/${encodeURIComponent(code)}`
+      );
+      if (data.stored && data.rackCode) {
+        setRelocateAsk({ roll: data.roll, rackCode: data.rackCode });
+        scanInputRef.current?.blur();
+        return;
+      }
+      setFromRack('');
       setPlacing(data.roll);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Roll not found');
@@ -166,7 +176,8 @@ export function RackLayout() {
               value={scan}
               placeholder="Scan roll barcode"
               aria-label="Scan roll barcode"
-              className="w-full rounded-md border border-gray-200 py-2 pl-9 pr-3 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+              className="w-full rounded-md border border-gray-200 py-2 pl-9 pr-3 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary disabled:bg-gray-50"
+              disabled={Boolean(relocateAsk)}
               onChange={(event) => setScan(event.target.value)}
             />
           </span>
@@ -256,13 +267,33 @@ export function RackLayout() {
           }}
         />
       ) : null}
+      {relocateAsk ? (
+        <RelocatePrompt
+          rollLabel={relocateAsk.roll.rollCode || relocateAsk.roll.barcode}
+          rackCode={relocateAsk.rackCode}
+          onCancel={() => setRelocateAsk(null)}
+          onConfirm={() => {
+            setFromRack(relocateAsk.rackCode);
+            setPlacing(relocateAsk.roll);
+            setRelocateAsk(null);
+          }}
+        />
+      ) : null}
       {placing ? (
         <PlaceRollDrawer
           roll={placing}
-          onClose={() => setPlacing(null)}
-          onPlaced={(rackCode, alreadyThere) => {
-            toast.success(alreadyThere ? `Already on ${rackCode}` : `Stored on ${rackCode}`);
+          fromRack={fromRack}
+          onClose={() => {
             setPlacing(null);
+            setFromRack('');
+          }}
+          onPlaced={(rackCode, alreadyThere) => {
+            const movedFrom = fromRack;
+            toast.success(
+              alreadyThere ? `Already on ${rackCode}` : movedFrom ? `Relocated from ${movedFrom} to ${rackCode}` : `Stored on ${rackCode}`
+            );
+            setPlacing(null);
+            setFromRack('');
             setScan('');
             load().catch((err) => setError(err instanceof Error ? err.message : 'Could not refresh racks'));
           }}
@@ -291,6 +322,49 @@ export function RackLayout() {
         />
       ) : null}
       {printRacks ? <RackPrintSettingsModal racks={printRacks} onClose={() => setPrintRacks(null)} /> : null}
+    </div>
+  );
+}
+
+/**
+ * Asks before moving a roll that is already sitting on a rack.
+ */
+function RelocatePrompt({
+  rollLabel,
+  rackCode,
+  onCancel,
+  onConfirm,
+}: {
+  rollLabel: string;
+  rackCode: string;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onCancel();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onCancel]);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="presentation">
+      <button type="button" className="absolute inset-0 bg-black/40" aria-label="Cancel relocate" onClick={onCancel} />
+      <div role="alertdialog" aria-modal="true" aria-labelledby="relocate-title" className="relative w-full max-w-sm rounded-lg bg-white p-5 shadow-xl">
+        <h2 id="relocate-title" className="text-base font-bold text-gray-900">Roll already in storage</h2>
+        <p className="mt-2 text-sm text-gray-600">
+          {rollLabel} is already on rack <span className="font-semibold text-gray-900">{rackCode}</span>. Relocate it to another rack?
+        </p>
+        <div className="mt-4 flex justify-end gap-2">
+          <button type="button" className="rounded-md border border-gray-200 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50" onClick={onCancel}>
+            Cancel
+          </button>
+          <button type="button" className="rounded-md bg-primary px-3 py-2 text-xs font-bold text-white" onClick={onConfirm}>
+            Relocate
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

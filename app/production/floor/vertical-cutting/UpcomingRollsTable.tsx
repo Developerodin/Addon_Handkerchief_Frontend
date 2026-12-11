@@ -73,7 +73,7 @@ export function UpcomingRollsTable({
                     <i className="ri-scissors-cut-line text-xl text-gray-200" aria-hidden />
                   </div>
                   <p className="text-xs font-bold text-gray-400">DATA EMPTY</p>
-                  <p className="mt-1 text-[11px] text-gray-400">No issued roll is waiting for vertical cutting.</p>
+                  <p className="mt-1 text-[11px] text-gray-400">No roll marked valid for production is waiting to be cut.</p>
                 </td>
               </tr>
             )}

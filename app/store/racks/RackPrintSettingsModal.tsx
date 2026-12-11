@@ -10,6 +10,7 @@ import {
   listQzPrinters,
   printRacks,
   settingsForPaperSize,
+  stickerDetails,
   stickersFor50x25,
 } from '@/shared/utils/qzRackPrint';
 
@@ -19,7 +20,19 @@ const field = 'w-full rounded border border-gray-300 bg-white px-2 py-1 text-xs 
 /**
  * Print settings for rack barcodes. Defaults to one 50mm × 25mm label per barcode.
  */
-export function RackPrintSettingsModal({ racks, onClose }: { racks: RackPrintItem[]; onClose: () => void }) {
+export function RackPrintSettingsModal({
+  racks,
+  onClose,
+  title = 'Print Settings - Rack Barcodes',
+  noun = 'rack',
+  action = 'Print Rack Barcodes',
+}: {
+  racks: RackPrintItem[];
+  onClose: () => void;
+  title?: string;
+  noun?: string;
+  action?: string;
+}) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const [settings, setSettings] = useState<RackPrintSettings>(DEFAULT_RACK_PRINT_SETTINGS);
   const [printing, setPrinting] = useState(false);
@@ -53,7 +66,7 @@ export function RackPrintSettingsModal({ racks, onClose }: { racks: RackPrintIte
    */
   const testPrint = () => {
     if (!racks.length) {
-      toast.error('No racks available to print');
+      toast.error(`No ${noun}s available to print`);
       return;
     }
     const printWindow = window.open('', '_blank');
@@ -101,8 +114,8 @@ export function RackPrintSettingsModal({ racks, onClose }: { racks: RackPrintIte
             }
             .code { font-weight: bold; font-size: ${isSmall ? '16pt' : '26pt'}; margin-bottom: 0; line-height: 1; }
             .details { font-size: ${isSmall ? '10pt' : '18pt'}; margin-bottom: 2mm; white-space: nowrap; font-weight: 500; }
-            .barcode { width: 100%; max-height: 45%; display: flex; justify-content: center; align-items: center; }
-            svg { width: 90%; height: auto; max-height: 100%; }
+            .barcode { width: 100%; min-height: 12mm; max-height: 45%; display: flex; justify-content: center; align-items: center; }
+            svg { width: 92%; height: auto; max-height: 16mm; }
           </style>
         </head>
         <body>
@@ -116,7 +129,7 @@ export function RackPrintSettingsModal({ racks, onClose }: { racks: RackPrintIte
           <div class="label">
             <div class="content">
               <div class="code">${rack.rackCode}</div>
-              <div class="details">Shelf: ${rack.shelf || '-'} | Floor: ${rack.floor || '-'}</div>
+              <div class="details">${stickerDetails(rack)}</div>
               <div class="barcode"><svg id="bc-${i + j}"></svg></div>
             </div>
           </div>
@@ -158,20 +171,20 @@ export function RackPrintSettingsModal({ racks, onClose }: { racks: RackPrintIte
    */
   const print = async () => {
     if (!racks.length) {
-      toast.error('No racks selected to print');
+      toast.error(`No ${noun}s selected to print`);
       return;
     }
     setPrinting(true);
     const layoutInfo = `${rowsPerPage} rows × ${settings.columnsPerRow} column(s)`;
-    const toastId = toast.loading(`Printing ${racks.length} rack(s) on ${pageCount} page(s) (${layoutInfo})...`);
+    const toastId = toast.loading(`Printing ${racks.length} ${noun}${racks.length === 1 ? '' : 's'} on ${pageCount} page(s) (${layoutInfo})...`);
     try {
       const result = await printRacks(racks, { customSettings: settings, printerName: printer || undefined });
       if (result.success) {
-        toast.success(`Sent ${result.printed} rack barcode(s) to ${result.printer || 'QZ Tray'}`, { id: toastId });
+        toast.success(`Sent ${result.printed} barcode${result.printed === 1 ? '' : 's'} to ${result.printer || 'QZ Tray'}`, { id: toastId });
         onClose();
         return;
       }
-      toast.error(result.error || 'Failed to print rack barcodes', { id: toastId });
+      toast.error(result.error || 'Failed to print barcodes', { id: toastId });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Printing error', { id: toastId });
     } finally {
@@ -195,7 +208,7 @@ export function RackPrintSettingsModal({ racks, onClose }: { racks: RackPrintIte
         onKeyDown={(event) => { if (event.key === 'Escape') onClose(); }}
       >
         <header className="flex items-center justify-between border-b border-gray-200 px-4 py-2.5">
-          <h3 id="rack-print-title" className="text-sm font-bold text-gray-900">Print Settings - Rack Barcodes</h3>
+          <h3 id="rack-print-title" className="text-sm font-bold text-gray-900">{title}</h3>
           <button type="button" className="rounded p-1 text-gray-400 hover:text-gray-600" aria-label="Close print settings" onClick={onClose}>
             <i className="ri-close-line text-xl" aria-hidden />
           </button>
@@ -203,7 +216,7 @@ export function RackPrintSettingsModal({ racks, onClose }: { racks: RackPrintIte
 
         <div className="flex-1 space-y-4 overflow-y-auto p-4">
           <p className="text-[11px] text-gray-500" aria-live="polite">
-            {racks.length} rack{racks.length === 1 ? '' : 's'} · {pageCount} page{pageCount === 1 ? '' : 's'} · {rowsPerPage} × {settings.columnsPerRow}
+            {racks.length} {noun}{racks.length === 1 ? '' : 's'} · {pageCount} page{pageCount === 1 ? '' : 's'} · {rowsPerPage} × {settings.columnsPerRow}
           </p>
           <label className="block text-[11px] font-semibold text-gray-700">
             QZ Tray printer
@@ -346,7 +359,7 @@ export function RackPrintSettingsModal({ racks, onClose }: { racks: RackPrintIte
           </button>
           <button type="button" className="rounded bg-primary px-3 py-1.5 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50" disabled={printing || !racks.length} onClick={print}>
             <i className={printing ? 'ri-loader-4-line mr-1.5 animate-spin' : 'ri-printer-line mr-1.5'} aria-hidden />
-            Print Rack Barcodes
+            {action}
           </button>
         </footer>
       </div>

@@ -14,6 +14,8 @@ export interface RackPrintItem {
   shelf?: number | string;
   floor?: number | string;
   zone?: string;
+  /** Replaces the shelf/floor line. Piece labels use the order and roll here. */
+  details?: string;
 }
 
 export interface RackPrintSettings {
@@ -118,6 +120,21 @@ export function stickersFor50x25(settings: RackPrintSettings): RackPrintSettings
 }
 
 /**
+ * Strips ZPL control characters so a code cannot swallow the barcode command that follows it.
+ */
+function zplSafe(value: string | number | undefined): string {
+  return String(value ?? '').replace(/[\^~\\]/g, ' ').trim();
+}
+
+/**
+ * The second line on a sticker. Piece labels pass their own line. Racks keep shelf and floor.
+ */
+export function stickerDetails(item: { details?: string; shelf?: number | string; floor?: number | string }): string {
+  if (item.details && item.details.trim()) return item.details.trim();
+  return `Shelf: ${item.shelf || '-'} | Floor: ${item.floor || '-'}`;
+}
+
+/**
  * Narrows the barcode until it fits the sticker. Long rack codes at width 2 run off a 50 mm label and the printer feeds a blank.
  */
 function fitBarcodeWidth(value: string, labelWidth: number, requested: number): number {
@@ -190,6 +207,7 @@ export function generateZPLRack(
     barcodeHeight?: number;
     barcodeWidth?: number;
     orientation?: 'horizontal' | 'vertical';
+    details?: string;
   } = {},
 ): string {
   const {
@@ -204,9 +222,14 @@ export function generateZPLRack(
     barcodeHeight = 80,
     barcodeWidth: requestedBarcodeWidth = 2,
     orientation = 'horizontal',
+    details,
   } = options;
 
-  const barcodeWidth = fitBarcodeWidth(barcodeValue, labelWidth, requestedBarcodeWidth);
+  const safeCode = zplSafe(rackCode) || '—';
+  const safeBarcode = zplSafe(barcodeValue);
+  const line = zplSafe(stickerDetails({ details, shelf, floor }));
+  const showLine = Boolean(details?.trim()) || shelf !== undefined || floor !== undefined;
+  const barcodeWidth = fitBarcodeWidth(safeBarcode, labelWidth, requestedBarcodeWidth);
 
   const labelMargin = 20;
   const isStandalone = yOffset === 0 && xOffset === 0 && !options.labelWidth;
@@ -222,25 +245,34 @@ export function generateZPLRack(
   if (labelWidth < 500) {
     if (orientation === 'vertical') {
       const rowLen = labelHeight - labelMargin * 2;
-      const bcFullW = (barcodeValue.length + 3) * 11 * barcodeWidth;
+      const bcFullW = (safeBarcode.length + 3) * 11 * barcodeWidth;
       const bcMargin = Math.max(0, (rowLen - bcFullW) / 2);
       const curX = xOffset + 50;
       const step = 50;
 
-      zpl += `^FO${curX},${yOffset + labelMargin}^A0R,${rackCodeFontSize},${rackCodeFontSize}^FB${rowLen},1,0,C^FD${rackCode}^FS\n`;
-      zpl += `^FO${curX + step},${yOffset + labelMargin}^A0R,${detailsFontSize},${detailsFontSize}^FB${rowLen},1,0,C^FDShelf: ${shelf || '-'} | Floor: ${floor || '-'}^FS\n`;
+      zpl += `^FO${curX},${yOffset + labelMargin}^A0R,${rackCodeFontSize},${rackCodeFontSize}^FB${rowLen},1,0,C^FD${safeCode}^FS\n`;
+      if (showLine) {
+        zpl += `^FO${curX + step},${yOffset + labelMargin}^A0R,${detailsFontSize},${detailsFontSize}^FB${rowLen},1,0,C^FD${line}^FS\n`;
+      }
       zpl += `^BY${barcodeWidth},2,${barcodeHeight}\n`;
-      zpl += `^FO${xOffset + labelWidth - barcodeHeight - 30},${yOffset + labelMargin + bcMargin}^BCR,${barcodeHeight},N,N,N^FD${barcodeValue}^FS\n`;
+      zpl += `^FO${xOffset + Math.max(labelMargin, labelWidth - barcodeHeight - 36)},${yOffset + labelMargin + bcMargin}^BCR,${barcodeHeight},Y,N,N^FD${safeBarcode}^FS\n`;
       if (isStandalone) zpl += '^XZ\n';
       return zpl;
     }
 
     const contentWidth = labelWidth - labelMargin * 2;
-    const curY = yOffset + 30;
-    zpl += `^FO${xOffset + labelMargin},${curY}^A0N,${rackCodeFontSize},${rackCodeFontSize}^FB${contentWidth},1,0,C^FD${rackCode}^FS\n`;
-    zpl += `^FO${xOffset + labelMargin},${curY + rackCodeFontSize + 4}^A0N,${detailsFontSize},${detailsFontSize}^FB${contentWidth},1,0,C^FDShelf: ${shelf || '-'} | Floor: ${floor || '-'}^FS\n`;
-    zpl += `^BY${barcodeWidth},2,${barcodeHeight}\n`;
-    zpl += `^FO${xOffset + Math.max(0, (labelWidth - (barcodeValue.length + 3) * 11 * barcodeWidth) / 2)},${yOffset + labelHeight - barcodeHeight - 30}^BCN,${barcodeHeight},N,N,N^FD${barcodeValue}^FS\n`;
+    let curY = yOffset + 8;
+    zpl += `^FO${xOffset + labelMargin},${curY}^A0N,${rackCodeFontSize},${rackCodeFontSize}^FB${contentWidth},1,0,C^FD${safeCode}^FS\n`;
+    curY += rackCodeFontSize + 2;
+    if (showLine) {
+      zpl += `^FO${xOffset + labelMargin},${curY}^A0N,${detailsFontSize},${detailsFontSize}^FB${contentWidth},1,0,C^FD${line}^FS\n`;
+      curY += detailsFontSize + 4;
+    }
+    const room = Math.max(0, yOffset + labelHeight - curY - 4);
+    const height = Math.max(20, Math.min(barcodeHeight, room - 18));
+    const barsWide = (safeBarcode.length + 3) * 11 * barcodeWidth;
+    zpl += `^BY${barcodeWidth},2,${height}\n`;
+    zpl += `^FO${xOffset + Math.max(0, (labelWidth - barsWide) / 2)},${curY}^BCN,${height},Y,N,N^FD${safeBarcode}^FS\n`;
     if (isStandalone) zpl += '^XZ\n';
     return zpl;
   }
@@ -252,16 +284,16 @@ export function generateZPLRack(
     const rowLength = labelHeight - labelMargin * 2;
     let currentX = startX;
 
-    zpl += `^FO${currentX},${startY}^A0R,${rackCodeFontSize},${rackCodeFontSize}^FB${rowLength},1,0,C^FD${rackCode}^FS\n`;
+    zpl += `^FO${currentX},${startY}^A0R,${rackCodeFontSize},${rackCodeFontSize}^FB${rowLength},1,0,C^FD${safeCode}^FS\n`;
     currentX += rackCodeFontSize + 60;
-    if (shelf !== undefined || floor !== undefined) {
-      zpl += `^FO${currentX},${startY}^A0R,${detailsFontSize},${detailsFontSize}^FB${rowLength},1,0,C^FDShelf: ${shelf || '-'} | Floor: ${floor || '-'}^FS\n`;
+    if (showLine) {
+      zpl += `^FO${currentX},${startY}^A0R,${detailsFontSize},${detailsFontSize}^FB${rowLength},1,0,C^FD${line}^FS\n`;
       currentX += detailsFontSize + 40;
     }
-    const barcodeFullWidth = (barcodeValue.length + 3) * 11 * barcodeWidth;
+    const barcodeFullWidth = (safeBarcode.length + 3) * 11 * barcodeWidth;
     const bcY = startY + Math.max(0, (rowLength - barcodeFullWidth) / 2);
     zpl += `^BY${barcodeWidth},2,${barcodeHeight}\n`;
-    zpl += `^FO${currentX},${bcY}^BCR,${barcodeHeight},Y,N,N^FD${barcodeValue}^FS\n`;
+    zpl += `^FO${currentX},${bcY}^BCR,${barcodeHeight},Y,N,N^FD${safeBarcode}^FS\n`;
   } else {
     const totalStackHeight = rackCodeFontSize + 20 + detailsFontSize + 20 + barcodeHeight + 40;
     const startY = yOffset + Math.max(labelMargin, (labelHeight - totalStackHeight) / 2);
@@ -269,16 +301,16 @@ export function generateZPLRack(
     const rowLength = labelWidth - labelMargin * 2;
     let currentY = startY;
 
-    zpl += `^FO${startX},${currentY}^A0N,${rackCodeFontSize},${rackCodeFontSize}^FB${rowLength},1,0,C^FD${rackCode}^FS\n`;
+    zpl += `^FO${startX},${currentY}^A0N,${rackCodeFontSize},${rackCodeFontSize}^FB${rowLength},1,0,C^FD${safeCode}^FS\n`;
     currentY += rackCodeFontSize + 20;
-    if (shelf !== undefined || floor !== undefined) {
-      zpl += `^FO${startX},${currentY}^A0N,${detailsFontSize},${detailsFontSize}^FB${rowLength},1,0,C^FDShelf: ${shelf || '-'} | Floor: ${floor || '-'}^FS\n`;
+    if (showLine) {
+      zpl += `^FO${startX},${currentY}^A0N,${detailsFontSize},${detailsFontSize}^FB${rowLength},1,0,C^FD${line}^FS\n`;
       currentY += detailsFontSize + 20;
     }
-    const barcodeFullWidth = (barcodeValue.length + 3) * 11 * barcodeWidth;
+    const barcodeFullWidth = (safeBarcode.length + 3) * 11 * barcodeWidth;
     const bcX = startX + Math.max(0, (rowLength - barcodeFullWidth) / 2);
     zpl += `^BY${barcodeWidth},2,${barcodeHeight}\n`;
-    zpl += `^FO${bcX},${currentY}^BCN,${barcodeHeight},Y,N,N^FD${barcodeValue}^FS\n`;
+    zpl += `^FO${bcX},${currentY}^BCN,${barcodeHeight},Y,N,N^FD${safeBarcode}^FS\n`;
   }
 
   if (isStandalone) zpl += '^XZ\n';
@@ -305,6 +337,7 @@ export async function printRacks(
         shelf: rack.shelf,
         floor: rack.floor,
         zone: rack.zone,
+        details: rack.details,
       }));
       await sendQzRaw(config, labels);
       return { success: true, printed: labels.length, printer };
@@ -330,6 +363,7 @@ export async function printRacks(
           shelf: rack.shelf,
           floor: rack.floor,
           zone: rack.zone,
+          details: rack.details,
           labelWidth,
           labelHeight,
           xOffset: col * labelWidth,

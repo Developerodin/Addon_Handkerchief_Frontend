@@ -344,7 +344,17 @@ function RollsTable({ rolls }: { rolls: RollRow[] }) {
 }
 
 /**
- * Movements that landed on this rack.
+ * Readable history kind. Relocate is a move from one rack to another.
+ */
+function moveLabel(kind: string): string {
+  if (kind === 'relocate') return 'Relocated';
+  if (kind === 'rack') return 'Stored';
+  if (kind === 'unallocate') return 'Unallocated';
+  return kind;
+}
+
+/**
+ * Movements that landed on this rack, including relocations that left it.
  */
 function HistoryPane({ history }: { history: RackMove[] }) {
   if (!history.length) return <p className="text-xs text-gray-500">No moves recorded for this rack.</p>;
@@ -353,7 +363,7 @@ function HistoryPane({ history }: { history: RackMove[] }) {
       {history.map((move) => (
         <li key={move.id} className="flex flex-wrap items-baseline justify-between gap-2 py-2.5 text-xs">
           <span className="font-mono text-gray-800">{move.barcode}</span>
-          <span className="text-gray-600">{move.kind} · {move.fromLocation || '—'} → {move.toLocation || '—'}</span>
+          <span className="text-gray-600">{moveLabel(move.kind)} · {move.fromLocation || '—'} → {move.toLocation || '—'}</span>
           <span className="text-gray-400">{formatWhen(move.at)}</span>
         </li>
       ))}

@@ -127,7 +127,7 @@ export default function HalfMoonCuttingPage() {
             )}
           </div>
         </div>
-        <HalfMoonJobDrawer piece={job} queue={[...board.results, ...board.active]} onClose={() => setJob(null)} onChanged={load} />
+        <HalfMoonJobDrawer piece={job} onClose={() => setJob(null)} onChanged={load} />
       </div>
     </RequireCrudPermission>
   );

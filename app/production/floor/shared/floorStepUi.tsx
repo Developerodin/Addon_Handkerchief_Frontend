@@ -101,6 +101,17 @@ export function PickOrScan({
 }
 
 /**
+ * Rack name plus code when the catalog has a different name.
+ */
+export function rackDisplay(racks: ProductionRack[], code: string): string {
+  const trimmed = code.trim();
+  const match = racks.find((rack) => rack.code === trimmed || rack.barcode === trimmed);
+  if (!match) return trimmed;
+  if (match.name && match.name !== match.code) return `${match.name} (${match.code})`;
+  return match.code;
+}
+
+/**
  * Names the floor that receives this work.
  */
 export function NextFloor({ href, label }: { href: string; label: string }) {

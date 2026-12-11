@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { Toaster } from 'react-hot-toast';
 import Seo from '@/shared/layout-components/seo/seo';
 import RequireCrudPermission from '@/shared/components/auth/RequireCrudPermission';
 import { factoryRequest } from '@/shared/services/factoryApi';
@@ -73,13 +74,14 @@ export default function VerticalCuttingPage() {
       setError('');
       return;
     }
-    setError('That roll is not in this list. Issue it to an open order on Fabric issue, then refresh.');
+    setError('That roll is not in this list. Mark it valid on Roll validity first, or issue it to an open order on Fabric issue.');
   };
 
   return (
     <RequireCrudPermission path="Production / Vertical cutting" action="read">
       <style>{'@media print { body * { visibility: hidden; } #piece-labels, #piece-labels * { visibility: visible; } #piece-labels { position: absolute; left: 0; top: 0; } }'}</style>
       <div className="main-content !p-[10px]">
+        <Toaster position="top-right" />
         <Seo title="Vertical cutting" />
         <div className="relative border border-gray-100 bg-white shadow-sm print:hidden">
           <div className="p-[10px]">
@@ -110,7 +112,7 @@ export default function VerticalCuttingPage() {
               id="rollScan"
               label="Roll barcode"
               placeholder="Scan roll"
-              hint="Scan a roll already issued to an open order, or click a row below. Open stays off until there is a code."
+              hint="Scan a roll marked valid for production, or click a row below. Open stays off until there is a code."
               value={scan}
               onChange={(value) => {
                 setScan(value);
