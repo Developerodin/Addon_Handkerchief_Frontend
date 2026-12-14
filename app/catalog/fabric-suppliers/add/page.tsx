@@ -82,6 +82,8 @@ const AddFabricSupplierPage = () => {
         tearWeight,
         fabricDetails: fabricDetails.map((detail) => ({
           fabricCatalogId: detail.fabricCatalogId,
+          millOldFabricSortNo: (detail.millOldFabricSortNo || '').trim(),
+          millNewFabricSortNo: (detail.millNewFabricSortNo || '').trim(),
         })),
         bankDetails: {
           bankName: formData.bankName.trim(),

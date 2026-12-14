@@ -638,9 +638,7 @@ const EditProductPage = () => {
         alert('Please fill in all required fields');
         return;
       }
-      if (
-          !formData.internalCode || formData.internalCode.trim() === '' ||
-          !formData.vendorCode || formData.vendorCode.trim() === '') {
+      if (!formData.vendorCode || formData.vendorCode.trim() === '') {
         alert('Please fill in all required fields');
         return;
       }
@@ -650,9 +648,7 @@ const EditProductPage = () => {
         alert('Please fill in all required fields.');
         return;
       }
-      if (
-          !formData.internalCode || formData.internalCode.trim() === '' ||
-          !formData.vendorCode || formData.vendorCode.trim() === '') {
+      if (!formData.vendorCode || formData.vendorCode.trim() === '') {
         alert('Please fill in all required fields.');
         return;
       }
@@ -859,7 +855,7 @@ const EditProductPage = () => {
                       // Production user: only Production Type + Factory Code
                       <>
                         <div>
-                          <label className="form-label">Production Type *</label>
+                          <label className="form-label required">Production Type</label>
                           <select
                             name="productionType"
                             className="form-control"
@@ -873,7 +869,7 @@ const EditProductPage = () => {
                           </select>
                         </div>
                         <div>
-                          <label className="form-label">Factory Code *</label>
+                          <label className="form-label required">Factory Code</label>
                           <input
                             type="text"
                             name="factoryCode"
@@ -894,7 +890,7 @@ const EditProductPage = () => {
                       // Final user: Production Type + Factory Code above Style Codes, then Style Codes + Description
                       <>
                         <div>
-                          <label className="form-label">Production Type *</label>
+                          <label className="form-label required">Production Type</label>
                           <select
                             name="productionType"
                             className="form-control"
@@ -908,7 +904,7 @@ const EditProductPage = () => {
                           </select>
                         </div>
                         <div>
-                          <label className="form-label">Factory Code *</label>
+                          <label className="form-label required">Factory Code</label>
                           <input
                             type="text"
                             name="factoryCode"
@@ -981,7 +977,7 @@ const EditProductPage = () => {
                         {!isDesign && (
                           <>
                             <div>
-                              <label className="form-label">Name *</label>
+                              <label className="form-label required">Name</label>
                               <input
                                 type="text"
                                 name="name"
@@ -992,7 +988,7 @@ const EditProductPage = () => {
                               />
                             </div>
                             <div>
-                              <label className="form-label">Category *</label>
+                              <label className="form-label required">Category</label>
                               <select
                                 name="category"
                                 className="form-control"
@@ -1007,38 +1003,6 @@ const EditProductPage = () => {
                                   </option>
                                 ))}
                               </select>
-                            </div>
-                            <div>
-                              <label className="form-label">Software Code *</label>
-                              <input
-                                type="text"
-                                name="softwareCode"
-                                className="form-control"
-                                value={formData.softwareCode}
-                                onChange={handleInputChange}
-                                required
-                              />
-                            </div>
-                            <div>
-                              <label className="form-label">Internal Code / Design Code *</label>
-                              <input
-                                type="text"
-                                name="internalCode"
-                                className="form-control"
-                                value={formData.internalCode}
-                                onChange={handleInputChange}
-                                required
-                              />
-                            </div>
-                            <div>
-                              <label className="form-label">Knitting Code (optional)</label>
-                              <input
-                                type="text"
-                                name="knittingCode"
-                                className="form-control"
-                                value={formData.knittingCode || ''}
-                                onChange={handleInputChange}
-                                                              />
                             </div>
                             <MaterialCodeSelect
                               value={formData.materialCode || ''}
@@ -1078,7 +1042,7 @@ const EditProductPage = () => {
                               </div>
                             </div>
                             <div>
-                              <label className="form-label">Vendor Code *</label>
+                              <label className="form-label required">Vendor Code</label>
                               <input
                                 type="text"
                                 name="vendorCode"
@@ -1115,7 +1079,7 @@ const EditProductPage = () => {
                               </select>
                             </div>
                             <div>
-                              <label className="form-label">Production Type *</label>
+                              <label className="form-label required">Production Type</label>
                               <select
                                 name="productionType"
                                 className="form-control"
@@ -1129,7 +1093,7 @@ const EditProductPage = () => {
                               </select>
                             </div>
                             <div>
-                              <label className="form-label">Factory Code *</label>
+                              <label className="form-label required">Factory Code</label>
                               <input
                                 type="text"
                                 name="factoryCode"
@@ -1203,7 +1167,7 @@ const EditProductPage = () => {
                         {isDesign && (
                           <>
                             <div>
-                              <label className="form-label">Name *</label>
+                              <label className="form-label required">Name</label>
                               <input
                                 type="text"
                                 name="name"
@@ -1214,7 +1178,7 @@ const EditProductPage = () => {
                               />
                             </div>
                             <div>
-                              <label className="form-label">Category *</label>
+                              <label className="form-label required">Category</label>
                               <select
                                 name="category"
                                 className="form-control"
@@ -1229,38 +1193,6 @@ const EditProductPage = () => {
                                   </option>
                                 ))}
                               </select>
-                            </div>
-                            <div>
-                              <label className="form-label">Software Code *</label>
-                              <input
-                                type="text"
-                                name="softwareCode"
-                                className="form-control"
-                                value={formData.softwareCode}
-                                onChange={handleInputChange}
-                                required
-                              />
-                            </div>
-                            <div>
-                              <label className="form-label">Internal Code / Design Code *</label>
-                              <input
-                                type="text"
-                                name="internalCode"
-                                className="form-control"
-                                value={formData.internalCode}
-                                onChange={handleInputChange}
-                                required
-                              />
-                            </div>
-                            <div>
-                              <label className="form-label">Knitting Code (optional)</label>
-                              <input
-                                type="text"
-                                name="knittingCode"
-                                className="form-control"
-                                value={formData.knittingCode || ''}
-                                onChange={handleInputChange}
-                                                              />
                             </div>
                             <MaterialCodeSelect
                               value={formData.materialCode || ''}
@@ -1300,7 +1232,7 @@ const EditProductPage = () => {
                               </div>
                             </div>
                             <div>
-                              <label className="form-label">Vendor Code *</label>
+                              <label className="form-label required">Vendor Code</label>
                               <input
                                 type="text"
                                 name="vendorCode"
@@ -1337,7 +1269,7 @@ const EditProductPage = () => {
                               </select>
                             </div>
                             <div>
-                              <label className="form-label">Production Type *</label>
+                              <label className="form-label required">Production Type</label>
                               <select
                                 name="productionType"
                                 className="form-control"
@@ -1351,7 +1283,7 @@ const EditProductPage = () => {
                               </select>
                             </div>
                             <div>
-                              <label className="form-label">Factory Code *</label>
+                              <label className="form-label required">Factory Code</label>
                               <input
                                 type="text"
                                 name="factoryCode"
@@ -1405,7 +1337,7 @@ const EditProductPage = () => {
                     );
                     return (
                       <div key={category.id} className="space-y-2">
-                        <label className="form-label">{category.name}{isNeedlesRequired ? ' *' : ''}</label>
+                        <label className={`form-label${isNeedlesRequired ? ' required' : ''}`}>{category.name}</label>
                         <select
                           className="form-control"
                           value={currentValue}

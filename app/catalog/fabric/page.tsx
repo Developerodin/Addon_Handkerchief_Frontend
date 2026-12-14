@@ -20,8 +20,6 @@ const excelColWidths = Array.from({ length: 26 }, () => ({ wch: 16 }));
 const toExportRow = (fabric: FabricCatalog) => ({
   'ID': fabric.id,
   'Fabric Sort No.': fabric.fabricSortNo || '',
-  'Mill Old Fabric Sort No.': fabric.millOldFabricSortNo || '',
-  'Mill New Fabric Sort No.': fabric.millNewFabricSortNo || '',
   'Fabric Type': fabric.fabricTypeName || getLookupName(fabric.fabricType),
   'Color': fabric.colourName || getLookupName(fabric.color),
   'Quality': fabric.qualityName || getLookupName(fabric.quality),
@@ -49,8 +47,6 @@ const toExportRow = (fabric: FabricCatalog) => ({
 const fabricDataColumns: UiTableColumn<FabricCatalog>[] = [
   { key: 'name', label: 'Name', render: (row) => <span className="font-bold text-gray-900">{row.name}</span> },
   { key: 'fabricSortNo', label: 'Sort No', render: (row) => row.fabricSortNo || '—' },
-  { key: 'millOld', label: 'Mill Old', render: (row) => row.millOldFabricSortNo || '—' },
-  { key: 'millNew', label: 'Mill New', render: (row) => row.millNewFabricSortNo || '—' },
   { key: 'type', label: 'Type', render: (row) => row.fabricTypeName || getLookupName(row.fabricType) || '—' },
   { key: 'color', label: 'Color', render: (row) => row.colourName || getLookupName(row.color) || '—' },
   { key: 'quality', label: 'Quality', render: (row) => row.qualityName || getLookupName(row.quality) || '—' },
@@ -116,8 +112,6 @@ const FabricMasterPage = () => {
       const sampleData = [
         {
           'Fabric Sort No.': 'FC-VOILE-01',
-          'Mill Old Fabric Sort No.': '17223',
-          'Mill New Fabric Sort No.': 'AW0017223AB0586',
           'Fabric Type': 'Voile',
           Color: 'White',
           Quality: 'Premium',

@@ -65,18 +65,24 @@
             margin-bottom: 2px;
         }
 
-        .col-sr { width: 5%; }
+        .col-sr { width: 4%; }
         .col-color {
-            width: 14%;
+            width: 12%;
             font-size: 8px;
             line-height: 1.25;
             word-break: break-word;
         }
-        .col-desc { width: 36%; }
-        .col-qty { width: 12%; }
+        .col-desc { width: 26%; }
+        .col-mill {
+            width: 12%;
+            font-size: 8px;
+            line-height: 1.25;
+            word-break: break-word;
+        }
+        .col-qty { width: 11%; }
         .col-rate { width: 11%; }
-        .col-per { width: 8%; }
-        .col-amount { width: 14%; }
+        .col-per { width: 7%; }
+        .col-amount { width: 13%; }
 
         .item-meta {
             margin-top: 2px;
@@ -228,6 +234,7 @@
                     <th class="col-sr">SR.<br>No.</th>
                     <th class="col-color">COLOR</th>
                     <th class="col-desc">DESCRIPTION OF GOODS</th>
+                    <th class="col-mill">MILL<br>NEW</th>
                     <th class="col-qty">ORDER<br>QTY</th>
                     <th class="col-rate">RATE</th>
                     <th class="col-per">PER</th>
@@ -237,7 +244,7 @@
             <tbody id="items-body"></tbody>
             <tfoot>
                 <tr>
-                    <td colspan="3" class="text-right text-bold">TOTAL ORDER QTY :</td>
+                    <td colspan="4" class="text-right text-bold">TOTAL ORDER QTY :</td>
                     <td class="text-right text-bold" id="total-qty">0.00</td>
                     <td colspan="2" class="text-right text-bold">BASIC VALUE</td>
                     <td class="text-right text-bold" id="total-amount">0.00</td>

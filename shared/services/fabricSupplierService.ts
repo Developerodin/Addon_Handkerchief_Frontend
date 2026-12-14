@@ -11,6 +11,8 @@ export interface FabricSupplierFabricDetail {
   fabricCatalogId: string;
   fabricName?: string;
   fabricSortNo?: string;
+  millOldFabricSortNo?: string;
+  millNewFabricSortNo?: string;
   fabricTypeName?: string;
   colourName?: string;
 }

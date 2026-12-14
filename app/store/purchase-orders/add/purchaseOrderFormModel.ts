@@ -145,21 +145,50 @@ export function emptyLine(
 }
 
 /**
- * Fabrics this supplier can sell. An empty link list falls back to the full catalog.
+ * Resolves a fabric catalog id from a supplier fabric detail row.
+ */
+function fabricDetailCatalogId(detail: { fabricCatalogId?: unknown }): string {
+  const value = detail.fabricCatalogId;
+  if (!value) return '';
+  if (typeof value === 'string') return value;
+  if (typeof value === 'object' && value && 'id' in value) return String((value as { id?: string }).id || '');
+  return '';
+}
+
+/**
+ * Fabrics this supplier can sell, with supplier-owned mill sort numbers applied.
+ * An empty link list falls back to the full catalog (without mill values).
  */
 export function fabricsForSupplier(fabrics: FabricCatalog[], supplier?: FabricSupplier): FabricCatalog[] {
-  const linked = (supplier?.fabricDetails || [])
-    .map((detail) => {
-      const value = detail.fabricCatalogId as unknown;
-      if (!value) return '';
-      if (typeof value === 'string') return value;
-      if (typeof value === 'object' && value && 'id' in value) return String((value as { id?: string }).id || '');
-      return '';
-    })
-    .filter(Boolean);
+  const details = supplier?.fabricDetails || [];
+  const millByFabricId = new Map(
+    details
+      .map((detail) => {
+        const id = fabricDetailCatalogId(detail);
+        if (!id) return null;
+        return [
+          id,
+          {
+            millOldFabricSortNo: detail.millOldFabricSortNo || '',
+            millNewFabricSortNo: detail.millNewFabricSortNo || '',
+          },
+        ] as const;
+      })
+      .filter((entry): entry is readonly [string, { millOldFabricSortNo: string; millNewFabricSortNo: string }] =>
+        Boolean(entry)
+      )
+  );
+  const linked = [...millByFabricId.keys()];
   const active = fabrics.filter((fabric) => fabric.status !== 'inactive');
-  if (!linked.length) return active;
-  return active.filter((fabric) => linked.includes(fabric.id));
+  const scoped = linked.length ? active.filter((fabric) => linked.includes(fabric.id)) : active;
+  return scoped.map((fabric) => {
+    const mill = millByFabricId.get(fabric.id);
+    return {
+      ...fabric,
+      millOldFabricSortNo: mill?.millOldFabricSortNo || '',
+      millNewFabricSortNo: mill?.millNewFabricSortNo || '',
+    };
+  });
 }
 
 /**
@@ -406,6 +435,23 @@ export function formSeedFromOrder(
   fabrics: FabricCatalog[] = []
 ): PoFormSeed {
   const supplier = suppliers.find((row) => row.name.trim().toLowerCase() === order.supplierName.trim().toLowerCase());
+  const supplierMillByFabric = new Map(
+    (supplier?.fabricDetails || [])
+      .map((detail) => {
+        const id = fabricDetailCatalogId(detail);
+        if (!id) return null;
+        return [
+          id,
+          {
+            millOldFabricSortNo: detail.millOldFabricSortNo || '',
+            millNewFabricSortNo: detail.millNewFabricSortNo || '',
+          },
+        ] as const;
+      })
+      .filter((entry): entry is readonly [string, { millOldFabricSortNo: string; millNewFabricSortNo: string }] =>
+        Boolean(entry)
+      )
+  );
   return {
     purchaseDate: isoDate(order.purchaseDate) || todayIso(),
     supplierId: supplier?.id || '',
@@ -418,6 +464,7 @@ export function formSeedFromOrder(
     lines: (order.lines || []).map((line) => {
       const unit = units.find((row) => row.id === line.unitId) || matchMeasurement(units, line.unitName || '');
       const catalog = line.fabricId ? fabrics.find((fabric) => fabric.id === line.fabricId) : undefined;
+      const supplierMill = line.fabricId ? supplierMillByFabric.get(line.fabricId) : undefined;
       return {
         lineId: line.lineId,
         query: line.fabricName || '',
@@ -426,8 +473,8 @@ export function formSeedFromOrder(
         fabricTypeName: line.fabricTypeName || '',
         colourName: line.colourName || '',
         fabricSortNo: line.fabricSortNo || catalog?.fabricSortNo || '',
-        millOldFabricSortNo: line.millOldFabricSortNo || catalog?.millOldFabricSortNo || '',
-        millNewFabricSortNo: line.millNewFabricSortNo || catalog?.millNewFabricSortNo || '',
+        millOldFabricSortNo: line.millOldFabricSortNo || supplierMill?.millOldFabricSortNo || '',
+        millNewFabricSortNo: line.millNewFabricSortNo || supplierMill?.millNewFabricSortNo || '',
         countName: line.countName || (catalog ? fabricCountLabel(catalog) : ''),
         quantity: line.quantity != null ? String(line.quantity) : '',
         unitId: unit?.id || line.unitId || '',

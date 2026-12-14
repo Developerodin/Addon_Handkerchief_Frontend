@@ -439,16 +439,24 @@ function countMissing(count?: string): boolean {
 }
 
 /**
- * When two fabrics share a mill key, the one already on a purchase-order line wins.
+ * Finds a PO line whose supplier mill old/new matches the carton mill key.
  */
-function catalogForKey(catalogs: FabricMasterHit[], lines: PurchaseOrderLine[], key: string): FabricMasterHit | undefined {
-  const matches = catalogs.filter((item) => sameMill(item.millOldFabricSortNo, key) || sameMill(item.millNewFabricSortNo, key));
-  const onOrder = matches.find((item) => lines.some((line) => line.fabricId && String(line.fabricId) === String(item.id)));
-  return onOrder || matches[0];
+function lineForMillKey(lines: PurchaseOrderLine[], key: string): PurchaseOrderLine | undefined {
+  return lines.find(
+    (item) => sameMill(item.millOldFabricSortNo, key) || sameMill(item.millNewFabricSortNo, key)
+  );
 }
 
 /**
- * Fills each carton from the fabric master when Mill Old or Mill New equals the mill sort key.
+ * Catalog row for a fabric id. Mill fields are ignored — they live on the supplier / PO line.
+ */
+function catalogById(catalogs: FabricMasterHit[], fabricId?: string): FabricMasterHit | undefined {
+  if (!fabricId) return undefined;
+  return catalogs.find((item) => String(item.id) === String(fabricId));
+}
+
+/**
+ * Fills each carton from the PO line mill match, then fabric master for count/type/color.
  * A blank or truncated count takes the fabric master's full count name, such as 60COMPX60COMP. A purchase-order line is selected only when its cutoff is already approved.
  */
 export function enrichCartons(
@@ -461,25 +469,22 @@ export function enrichCartons(
   const onlyLine = approvedLines.length === 1 ? approvedLines[0] : undefined;
   return cartons.map((row) => {
     const key = norm(millOldSortKey(`${row.millSortKey}\n${row.materialCode}`) || row.millSortKey);
-    const catalog = key ? catalogForKey(catalogs, lines, key) : undefined;
-    const matched = lines.find((item) => {
-      if (catalog?.id && item.fabricId && String(item.fabricId) === String(catalog.id)) return true;
-      return key && (sameMill(item.millOldFabricSortNo, key) || sameMill(item.millNewFabricSortNo, key));
-    });
+    const matched = key ? lineForMillKey(lines, key) : undefined;
     const line = matched || (!key ? onlyLine : undefined);
+    const catalog = catalogById(catalogs, line?.fabricId || row.fabricId);
     const approved = Boolean(line && approvedKeys.has(cutoffKey(line)));
     const fromFabric = fabricCountName(catalog?.countName);
     const useFabricCount = Boolean(fromFabric && (countMissing(row.count) || truncatedCount(row.count, fromFabric)));
     return {
       ...row,
       millSortKey: key || row.millSortKey,
-      fabricId: catalog?.id || line?.fabricId || '',
-      fabricName: catalog?.name || line?.fabricName || '',
-      fabricSortNo: catalog?.fabricSortNo || line?.fabricSortNo || '',
-      millOldFabricSortNo: catalog?.millOldFabricSortNo || line?.millOldFabricSortNo || key || row.millSortKey || '',
-      millNewFabricSortNo: catalog?.millNewFabricSortNo || line?.millNewFabricSortNo || '',
-      fabricTypeName: catalog?.fabricTypeName || line?.fabricTypeName || '',
-      colourName: catalog?.colourName || line?.colourName || '',
+      fabricId: line?.fabricId || catalog?.id || '',
+      fabricName: line?.fabricName || catalog?.name || '',
+      fabricSortNo: line?.fabricSortNo || catalog?.fabricSortNo || '',
+      millOldFabricSortNo: line?.millOldFabricSortNo || key || row.millSortKey || '',
+      millNewFabricSortNo: line?.millNewFabricSortNo || '',
+      fabricTypeName: line?.fabricTypeName || catalog?.fabricTypeName || '',
+      colourName: line?.colourName || catalog?.colourName || '',
       count: useFabricCount ? fromFabric : row.count,
       lineId: approved && line ? line.lineId : '',
     };

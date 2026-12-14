@@ -44,8 +44,6 @@ const AddFabricPage = () => {
   const [stitchTypeOptions, setStitchTypeOptions] = useState<string[]>([]);
   const [formData, setFormData] = useState({
     fabricSortNo: '',
-    millOldFabricSortNo: '',
-    millNewFabricSortNo: '',
     fabricType: '',
     color: '',
     quality: '',
@@ -129,8 +127,6 @@ const AddFabricPage = () => {
 
   const buildPayload = () => ({
     fabricSortNo: formData.fabricSortNo.trim(),
-    millOldFabricSortNo: formData.millOldFabricSortNo.trim(),
-    millNewFabricSortNo: formData.millNewFabricSortNo.trim(),
     fabricType: formData.fabricType || null,
     color: formData.color || null,
     quality: formData.quality || null,
@@ -198,14 +194,6 @@ const AddFabricPage = () => {
             <div className="form-group">
               <label className="form-label">Fabric Sort No.</label>
               <input name="fabricSortNo" className="form-control" value={formData.fabricSortNo} onChange={handleInputChange} />
-            </div>
-            <div className="form-group">
-              <label className="form-label">Mill Old Fabric Sort No.</label>
-              <input name="millOldFabricSortNo" className="form-control" value={formData.millOldFabricSortNo} onChange={handleInputChange} placeholder="e.g. 17223" />
-            </div>
-            <div className="form-group">
-              <label className="form-label">Mill New Fabric Sort No.</label>
-              <input name="millNewFabricSortNo" className="form-control" value={formData.millNewFabricSortNo} onChange={handleInputChange} placeholder="e.g. AW0017223AB0586" />
             </div>
             <CatalogLookupField
               label="Fabric Type"

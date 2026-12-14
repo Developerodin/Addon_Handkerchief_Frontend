@@ -52,8 +52,6 @@ function EditFabricPage({ params }: { params: { id: string } }) {
   });
   const [formData, setFormData] = useState({
     fabricSortNo: '',
-    millOldFabricSortNo: '',
-    millNewFabricSortNo: '',
     fabricType: '',
     color: '',
     quality: '',
@@ -126,8 +124,6 @@ function EditFabricPage({ params }: { params: { id: string } }) {
         });
         setFormData({
           fabricSortNo: data.fabricSortNo || '',
-          millOldFabricSortNo: data.millOldFabricSortNo || '',
-          millNewFabricSortNo: data.millNewFabricSortNo || '',
           fabricType: getLookupId(data.fabricType),
           color: getLookupId(data.color),
           quality: getLookupId(data.quality),
@@ -184,8 +180,6 @@ function EditFabricPage({ params }: { params: { id: string } }) {
 
   const buildPayload = () => ({
     fabricSortNo: formData.fabricSortNo.trim(),
-    millOldFabricSortNo: formData.millOldFabricSortNo.trim(),
-    millNewFabricSortNo: formData.millNewFabricSortNo.trim(),
     fabricType: formData.fabricType || null,
     color: formData.color || null,
     quality: formData.quality || null,
@@ -260,8 +254,6 @@ function EditFabricPage({ params }: { params: { id: string } }) {
             />
           </div>
             <div><label className="form-label">Fabric Sort No.</label><input name="fabricSortNo" className="form-control" value={formData.fabricSortNo} onChange={handleInputChange} /></div>
-            <div><label className="form-label">Mill Old Fabric Sort No.</label><input name="millOldFabricSortNo" className="form-control" value={formData.millOldFabricSortNo} onChange={handleInputChange} placeholder="e.g. 17223" /></div>
-            <div><label className="form-label">Mill New Fabric Sort No.</label><input name="millNewFabricSortNo" className="form-control" value={formData.millNewFabricSortNo} onChange={handleInputChange} placeholder="e.g. AW0017223AB0586" /></div>
             <CatalogLookupField label="Fabric Type" value={formData.fabricType} items={fabricTypes} onChange={(id) => setFormData((prev) => ({ ...prev, fabricType: id }))} {...fabricCatalogLookupFields.fabricType} />
             <CatalogLookupField label="Color" value={formData.color} items={colors} onChange={(id) => setFormData((prev) => ({ ...prev, color: id }))} {...fabricCatalogLookupFields.color} />
             <CatalogLookupField label="Quality" value={formData.quality} items={qualities} onChange={(id) => setFormData((prev) => ({ ...prev, quality: id }))} {...fabricCatalogLookupFields.quality} />

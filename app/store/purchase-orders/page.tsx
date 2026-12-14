@@ -326,6 +326,8 @@ export default function PurchaseOrdersPage() {
                   <tr>
                     <th>Fabric</th>
                     <th>Sort No</th>
+                    <th>Mill Old</th>
+                    <th>Mill New</th>
                     <th>Qty</th>
                     <th>Rate</th>
                     <th>GST</th>
@@ -336,6 +338,8 @@ export default function PurchaseOrdersPage() {
                     <tr key={line.lineId}>
                       <td>{line.fabricName || line.lineId}</td>
                       <td>{line.fabricSortNo || '—'}</td>
+                      <td>{line.millOldFabricSortNo || '—'}</td>
+                      <td>{line.millNewFabricSortNo || '—'}</td>
                       <td>{line.quantity}</td>
                       <td>{line.rate ?? 0}</td>
                       <td>{line.gstPercent ?? 0}%</td>

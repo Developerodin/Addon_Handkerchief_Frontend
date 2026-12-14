@@ -27,8 +27,6 @@ import {
 export interface FabricMasterExcelRow {
   ID?: string;
   'Fabric Sort No.'?: string;
-  'Mill Old Fabric Sort No.'?: string;
-  'Mill New Fabric Sort No.'?: string;
   'Fabric Type'?: string;
   Color?: string;
   Quality?: string;
@@ -190,8 +188,6 @@ export async function importFabricMasterRows(
       const fabricSortNo = (row['Fabric Sort No.'] || '').toString().trim();
       const payload = {
         fabricSortNo,
-        millOldFabricSortNo: (row['Mill Old Fabric Sort No.'] || '').toString().trim(),
-        millNewFabricSortNo: (row['Mill New Fabric Sort No.'] || '').toString().trim(),
         fabricType: await ensureLookup(types, (row['Fabric Type'] || '').toString(), (name) =>
           fabricTypeApi.create({ name, status: 'active' })
         ),

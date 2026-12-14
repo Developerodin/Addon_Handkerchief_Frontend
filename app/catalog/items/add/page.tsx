@@ -107,6 +107,27 @@ const generateSoftwareCode = () => {
   return `PRD-${timestamp}-${random}`.toUpperCase();
 };
 
+/**
+ * Maps master processes into product process rows, sorted by sortOrder.
+ * @param processes - Process master list from API
+ * @param mode - `normal` excludes embroidery-named processes; `embroidery`/`all` keeps every process
+ */
+const mapProcessesToItems = (
+  processes: Process[],
+  mode: 'normal' | 'embroidery' | 'all' = 'all'
+): ProcessItem[] => {
+  const sorted = [...processes].sort(
+    (a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0)
+  );
+  const filtered =
+    mode === 'normal'
+      ? sorted.filter((p) => !(p.name || '').toLowerCase().includes('embroidery'))
+      : sorted;
+  return filtered.length > 0
+    ? filtered.map((p) => ({ processId: p.id }))
+    : [{ processId: '' }];
+};
+
 const AddProductPage = () => {
   const router = useRouter();
   const { user } = useSelector((state: any) => state.auth);
@@ -204,8 +225,14 @@ const AddProductPage = () => {
         
         // Set processes from results array
         const processResponse = processesRes.data as ProcessApiResponse;
-        console.log('Setting processes:', processResponse.results);
-        setAvailableProcesses(processResponse.results || []);
+        const loadedProcesses = processResponse.results || [];
+        console.log('Setting processes:', loadedProcesses);
+        setAvailableProcesses(loadedProcesses);
+
+        // Production (and other non-design/final) users get all processes prefilled — remove unwanted ones
+        if (!isDesign && !isFinal) {
+          setProcessItems(mapProcessesToItems(loadedProcesses, 'all'));
+        }
 
         // Set categories
         const categoriesResponse = categoriesRes.data;
@@ -234,19 +261,12 @@ const AddProductPage = () => {
     fetchData();
   }, []);
 
+  /**
+   * Applies a named process template over the current master list.
+   * @param mode - Normal excludes embroidery steps; embroidery includes all
+   */
   const applyProcessTemplate = (mode: 'normal' | 'embroidery') => {
-    const sorted = [...availableProcesses].sort(
-      (a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0)
-    );
-    const filtered = sorted.filter((p) => {
-      const isEmbroidery = (p.name || '').toLowerCase().includes('embroidery');
-      return mode === 'embroidery' ? true : !isEmbroidery;
-    });
-    setProcessItems(
-      filtered.length > 0
-        ? filtered.map((p) => ({ processId: p.id }))
-        : [{ processId: '' }]
-    );
+    setProcessItems(mapProcessesToItems(availableProcesses, mode));
   };
 
   // Add form state
@@ -387,9 +407,7 @@ const AddProductPage = () => {
         alert('Please fill in all required fields');
         return;
       }
-      if (
-          !generalForm.internalCode || generalForm.internalCode.trim() === '' ||
-          !generalForm.vendorCode || generalForm.vendorCode.trim() === '') {
+      if (!generalForm.vendorCode || generalForm.vendorCode.trim() === '') {
         alert('Please fill in all required fields');
         return;
       }
@@ -399,9 +417,7 @@ const AddProductPage = () => {
         alert('Please fill in all required fields.');
         return;
       }
-      if (
-          !generalForm.internalCode || generalForm.internalCode.trim() === '' ||
-          !generalForm.vendorCode || generalForm.vendorCode.trim() === '') {
+      if (!generalForm.vendorCode || generalForm.vendorCode.trim() === '') {
         alert('Please fill in all required fields.');
         return;
       }
@@ -625,7 +641,6 @@ const AddProductPage = () => {
                 <div>
                   <h4 className="font-semibold text-lg mb-2">Tips:</h4>
                   <ul className="list-disc list-inside space-y-1 text-gray-700">
-                    <li>Software Code is auto-generated, but you can customize it</li>
                     <li>Use the search functionality in BOM and Processes tabs to find fabric catalogs and processes</li>
                     <li>Attributes are optional but help in product categorization and filtering</li>
                     <li>Save your work frequently to avoid losing data</li>
@@ -679,7 +694,7 @@ const AddProductPage = () => {
                       // Production user: only Production Type + Factory Code
                       <div className="col-span-12 grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div>
-                          <label className="form-label">Production Type *</label>
+                          <label className="form-label required">Production Type</label>
                           <select
                             className="form-control"
                             value={generalForm.productionType}
@@ -692,7 +707,7 @@ const AddProductPage = () => {
                           </select>
                         </div>
                         <div>
-                          <label className="form-label">Factory Code *</label>
+                          <label className="form-label required">Factory Code</label>
                           <input
                             type="text"
                             className="form-control"
@@ -714,7 +729,7 @@ const AddProductPage = () => {
                         <div className="space-y-6">
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                             <div>
-                              <label className="form-label">Production Type *</label>
+                              <label className="form-label required">Production Type</label>
                               <select
                                 className="form-control"
                                 value={generalForm.productionType}
@@ -727,7 +742,7 @@ const AddProductPage = () => {
                               </select>
                             </div>
                             <div>
-                              <label className="form-label">Factory Code *</label>
+                              <label className="form-label required">Factory Code</label>
                               <input
                                 type="text"
                                 className="form-control"
@@ -803,7 +818,7 @@ const AddProductPage = () => {
                             {!isDesign && (
                               <>
                                 <div>
-                                  <label className="form-label">Product Name *</label>
+                                  <label className="form-label required">Product Name</label>
                                   <input 
                                     type="text" 
                                     className="form-control"
@@ -811,22 +826,6 @@ const AddProductPage = () => {
                                     onChange={(e) => handleGeneralChange('name', e.target.value)}
                                     required
                                   />
-                                </div>
-                                <div className="grid grid-cols-2 gap-4">
-                                  <div>
-                                    <label className="form-label">Software Code</label>
-                                    <input type="text" className="form-control" value={softwareCode} readOnly />
-                                  </div>
-                                  <div>
-                                    <label className="form-label">Internal Code / Design Code *</label>
-                                    <input 
-                                      type="text" 
-                                      className="form-control"
-                                      value={generalForm.internalCode}
-                                      onChange={(e) => handleGeneralChange('internalCode', e.target.value)}
-                                      required
-                                    />
-                                  </div>
                                 </div>
                                 <div>
                                   <label className="form-label">Article Name</label>
@@ -837,22 +836,13 @@ const AddProductPage = () => {
                                     onChange={(e) => handleGeneralChange('articleName', e.target.value)}
                                   />
                                 </div>
-                                <div>
-                                  <label className="form-label">Knitting Code (optional)</label>
-                                  <input 
-                                    type="text" 
-                                    className="form-control"
-                                    value={generalForm.knittingCode}
-                                    onChange={(e) => handleGeneralChange('knittingCode', e.target.value)}
-                                  />
-                                </div>
                                 <MaterialCodeSelect
                                   value={generalForm.materialCode}
                                   disabled={isLoading}
                                   onChange={(value) => handleGeneralChange('materialCode', value)}
                                 />
                                 <div>
-                                  <label className="form-label">Vendor Code *</label>
+                                  <label className="form-label required">Vendor Code</label>
                                   <input 
                                     type="text" 
                                     className="form-control"
@@ -906,7 +896,7 @@ const AddProductPage = () => {
                                   </div>
                                 </div>
                                 <div>
-                                  <label className="form-label">Production Type *</label>
+                                  <label className="form-label required">Production Type</label>
                                   <select
                                     className="form-control"
                                     value={generalForm.productionType}
@@ -919,7 +909,7 @@ const AddProductPage = () => {
                                   </select>
                                 </div>
                                 <div>
-                                  <label className="form-label">Factory Code *</label>
+                                  <label className="form-label required">Factory Code</label>
                                   <input
                                     type="text"
                                     className="form-control"
@@ -984,7 +974,7 @@ const AddProductPage = () => {
                             {isDesign && (
                               <>
                                 <div>
-                                  <label className="form-label">Product Name *</label>
+                                  <label className="form-label required">Product Name</label>
                                   <input 
                                     type="text" 
                                     className="form-control"
@@ -992,22 +982,6 @@ const AddProductPage = () => {
                                     onChange={(e) => handleGeneralChange('name', e.target.value)}
                                     required
                                   />
-                                </div>
-                                <div className="grid grid-cols-2 gap-4">
-                                  <div>
-                                    <label className="form-label">Software Code</label>
-                                    <input type="text" className="form-control" value={softwareCode} readOnly />
-                                  </div>
-                                  <div>
-                                    <label className="form-label">Internal Code / Design Code *</label>
-                                    <input 
-                                      type="text" 
-                                      className="form-control"
-                                      value={generalForm.internalCode}
-                                      onChange={(e) => handleGeneralChange('internalCode', e.target.value)}
-                                      required
-                                    />
-                                  </div>
                                 </div>
                                 <div>
                                   <label className="form-label">Article Name</label>
@@ -1018,22 +992,13 @@ const AddProductPage = () => {
                                     onChange={(e) => handleGeneralChange('articleName', e.target.value)}
                                   />
                                 </div>
-                                <div>
-                                  <label className="form-label">Knitting Code (optional)</label>
-                                  <input 
-                                    type="text" 
-                                    className="form-control"
-                                    value={generalForm.knittingCode}
-                                    onChange={(e) => handleGeneralChange('knittingCode', e.target.value)}
-                                  />
-                                </div>
                                 <MaterialCodeSelect
                                   value={generalForm.materialCode}
                                   disabled={isLoading}
                                   onChange={(value) => handleGeneralChange('materialCode', value)}
                                 />
                                 <div>
-                                  <label className="form-label">Vendor Code *</label>
+                                  <label className="form-label required">Vendor Code</label>
                                   <input 
                                     type="text" 
                                     className="form-control"
@@ -1094,7 +1059,7 @@ const AddProductPage = () => {
                           <div className="space-y-6">
                             {!isDesign && (
                               <div>
-                                <label className="form-label">Category *</label>
+                                <label className="form-label required">Category</label>
                                 <select 
                                   className="form-select"
                                   value={generalForm.category}
@@ -1112,7 +1077,7 @@ const AddProductPage = () => {
                             )}
                             {isDesign && (
                               <div>
-                                <label className="form-label">Category *</label>
+                                <label className="form-label required">Category</label>
                                 <select 
                                   className="form-select"
                                   value={generalForm.category}
@@ -1205,7 +1170,7 @@ const AddProductPage = () => {
                             );
                             return (
                             <div key={attrDef.id} className="space-y-2">
-                              <label className="form-label">{attrDef.name}{isNeedlesRequired ? ' *' : ''}</label>
+                              <label className={`form-label${isNeedlesRequired ? ' required' : ''}`}>{attrDef.name}</label>
                               <select 
                                 className="form-select" 
                                 disabled={isLoading}

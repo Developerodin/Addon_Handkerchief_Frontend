@@ -86,6 +86,8 @@ export interface ProductListItem {
   vendorCode?: string;
   softwareCode?: string;
   internalCode?: string;
+  knittingCode?: string;
+  materialCode?: string;
   status?: string;
   category?: string | { id?: string; name?: string };
 }
@@ -101,18 +103,29 @@ export interface ListProductsResponse {
 /**
  * GET /v1/products?page=&limit=&search=&styleCode=
  * Paginated catalog list (aligned with `app/catalog/items/page.tsx`).
+ * Pass `select` + `populate: 'none'` for lightweight pickers (10k+ catalogs).
  */
 export async function listProducts(params: {
   page?: number;
   limit?: number;
   search?: string;
   styleCode?: string;
+  materialCode?: string;
+  status?: string;
+  sortBy?: string;
+  populate?: string;
+  select?: string;
 }): Promise<ListProductsResponse> {
   const sp = new URLSearchParams();
   sp.set('page', String(params.page ?? 1));
   sp.set('limit', String(params.limit ?? 10));
   if (params.search?.trim()) sp.set('search', params.search.trim());
   if (params.styleCode?.trim()) sp.set('styleCode', params.styleCode.trim());
+  if (params.materialCode?.trim()) sp.set('materialCode', params.materialCode.trim());
+  if (params.status?.trim()) sp.set('status', params.status.trim());
+  if (params.sortBy?.trim()) sp.set('sortBy', params.sortBy.trim());
+  if (params.populate !== undefined) sp.set('populate', params.populate);
+  if (params.select?.trim()) sp.set('select', params.select.trim());
   const url = `${API_BASE_URL}/products?${sp.toString()}`;
   return request<ListProductsResponse>(url, { method: 'GET' });
 }

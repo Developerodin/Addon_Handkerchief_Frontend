@@ -136,14 +136,13 @@ function totalsFor(lines: PurchaseOrderLine[], supplier: FabricSupplier | null):
 }
 
 /**
- * Description cell: fabric name, then sort, mill, and count when present.
+ * Description cell: fabric name, then sort and count when present.
+ * Mill codes are shown in their own columns.
  */
 function describe(line: PurchaseOrderLine): string {
   const name = escapeHtml(line.fabricName || 'Fabric');
   const bits = [
     line.fabricSortNo ? `Sort ${line.fabricSortNo}` : '',
-    line.millOldFabricSortNo ? `Mill old ${line.millOldFabricSortNo}` : '',
-    line.millNewFabricSortNo ? `Mill new ${line.millNewFabricSortNo}` : '',
     line.countName ? `Count ${line.countName}` : '',
   ].filter(Boolean);
   if (!bits.length) return name;
@@ -151,7 +150,7 @@ function describe(line: PurchaseOrderLine): string {
 }
 
 /**
- * One ordered line: colour, description, qty, rate, unit, amount.
+ * One ordered line: colour, description, mill codes, qty, rate, unit, amount.
  */
 function buildItemsHtml(lines: PurchaseOrderLine[]): string {
   return lines
@@ -163,6 +162,7 @@ function buildItemsHtml(lines: PurchaseOrderLine[]): string {
             <td class="text-center col-sr" style="border: 1px solid #000; padding: 4px;">${index + 1}</td>
             <td class="text-center col-color" style="border: 1px solid #000; padding: 4px;">${escapeHtml(line.colourName || 'N/A')}</td>
             <td class="col-desc" style="border: 1px solid #000; padding: 4px;">${describe(line)}</td>
+            <td class="text-center col-mill" style="border: 1px solid #000; padding: 4px;">${escapeHtml(line.millNewFabricSortNo || '—')}</td>
             <td class="text-right" style="border: 1px solid #000; padding: 4px;">${formatInr(quantity, 2)}</td>
             <td class="text-right" style="border: 1px solid #000; padding: 4px;">${formatInr(rate, 2)}</td>
             <td class="text-center" style="border: 1px solid #000; padding: 4px;">${escapeHtml(line.unitName || '—')}</td>

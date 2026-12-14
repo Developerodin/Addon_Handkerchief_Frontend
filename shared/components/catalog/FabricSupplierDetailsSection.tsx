@@ -39,6 +39,9 @@ interface FabricSupplierDetailsSectionProps {
   onChange: (details: FabricDetailFormRow[]) => void;
 }
 
+/**
+ * Supplier-linked fabric rows. Mill Old / Mill New are supplier-specific, not catalog fields.
+ */
 export function FabricSupplierDetailsSection({ value, onChange }: FabricSupplierDetailsSectionProps) {
   const [fabrics, setFabrics] = useState<FabricCatalog[]>([]);
   const [isLoadingFabrics, setIsLoadingFabrics] = useState(true);
@@ -69,12 +72,17 @@ export function FabricSupplierDetailsSection({ value, onChange }: FabricSupplier
     [fabrics]
   );
 
+  /**
+   * Prepends an empty fabric detail row.
+   */
   const addFabricDetail = () => {
     onChange([
       {
         fabricCatalogId: '',
         fabricName: '',
         fabricSortNo: '',
+        millOldFabricSortNo: '',
+        millNewFabricSortNo: '',
         fabricTypeName: '',
         colourName: '',
       },
@@ -82,15 +90,37 @@ export function FabricSupplierDetailsSection({ value, onChange }: FabricSupplier
     ]);
   };
 
+  /**
+   * Removes one fabric detail row by index.
+   */
   const removeFabricDetail = (index: number) => {
     onChange(value.filter((_, idx) => idx !== index));
   };
 
+  /**
+   * Opens the fabric picker for a row.
+   */
   const openFabricModal = (index: number) => {
     setModalRowIndex(index);
     setModalOpen(true);
   };
 
+  /**
+   * Updates one mill field on a fabric detail row.
+   */
+  const updateMillField = (
+    index: number,
+    field: 'millOldFabricSortNo' | 'millNewFabricSortNo',
+    nextValue: string
+  ) => {
+    const next = [...value];
+    next[index] = { ...next[index], [field]: nextValue };
+    onChange(next);
+  };
+
+  /**
+   * Applies a catalog fabric to the open row. Keeps existing mill values when re-selecting.
+   */
   const handleSelectFabric = (fabric: FabricCatalog) => {
     if (modalRowIndex === null) return;
     const duplicate = value.some(
@@ -100,11 +130,14 @@ export function FabricSupplierDetailsSection({ value, onChange }: FabricSupplier
       alert('This fabric is already added to fabric details');
       return;
     }
+    const previous = value[modalRowIndex];
     const next = [...value];
     next[modalRowIndex] = {
       fabricCatalogId: fabric.id,
       fabricName: fabric.name || '',
       fabricSortNo: fabric.fabricSortNo || '',
+      millOldFabricSortNo: previous?.millOldFabricSortNo || '',
+      millNewFabricSortNo: previous?.millNewFabricSortNo || '',
       fabricTypeName: fabric.fabricTypeName || '',
       colourName: fabric.colourName || '',
     };
@@ -149,7 +182,7 @@ export function FabricSupplierDetailsSection({ value, onChange }: FabricSupplier
           const selectedFabric = detail.fabricCatalogId ? fabricMap[detail.fabricCatalogId] : undefined;
           const displayName = selectedFabric?.name || detail.fabricName || '';
           return (
-            <div key={`fabric-detail-${index}`} className="border border-gray-200 rounded-lg p-4">
+            <div key={`fabric-detail-${index}`} className="border border-gray-200 rounded-lg p-4 space-y-3">
               <div className="grid grid-cols-1 md:grid-cols-12 gap-3 md:items-end">
                 <div className="md:col-span-3 min-w-0">
                   <label className="form-label">
@@ -164,6 +197,7 @@ export function FabricSupplierDetailsSection({ value, onChange }: FabricSupplier
                       className="form-control cursor-pointer pr-9 truncate"
                       placeholder="Click to select fabric"
                       disabled={isLoadingFabrics || fabrics.length === 0}
+                      aria-label="Select fabric"
                     />
                     <i className="ri-arrow-down-s-line absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none text-sm" />
                   </div>
@@ -175,6 +209,7 @@ export function FabricSupplierDetailsSection({ value, onChange }: FabricSupplier
                     readOnly
                     className="form-control bg-gray-50 truncate"
                     value={selectedFabric?.fabricSortNo || detail.fabricSortNo || '—'}
+                    aria-label="Sort No"
                   />
                 </div>
                 <div className="md:col-span-2 min-w-0">
@@ -184,6 +219,7 @@ export function FabricSupplierDetailsSection({ value, onChange }: FabricSupplier
                     readOnly
                     className="form-control bg-gray-50 truncate"
                     value={selectedFabric?.fabricTypeName || detail.fabricTypeName || '—'}
+                    aria-label="Type"
                   />
                 </div>
                 <div className="md:col-span-2 min-w-0">
@@ -193,6 +229,7 @@ export function FabricSupplierDetailsSection({ value, onChange }: FabricSupplier
                     readOnly
                     className="form-control bg-gray-50 truncate"
                     value={selectedFabric?.colourName || detail.colourName || '—'}
+                    aria-label="Color"
                   />
                 </div>
                 <div className="md:col-span-3 flex md:justify-end">
@@ -200,9 +237,40 @@ export function FabricSupplierDetailsSection({ value, onChange }: FabricSupplier
                     type="button"
                     className="ti-btn ti-btn-danger flex items-center gap-1 whitespace-nowrap px-3 py-2 mb-0 w-full md:w-auto"
                     onClick={() => removeFabricDetail(index)}
+                    aria-label="Remove fabric detail"
                   >
                     <i className="ri-delete-bin-line me-1" /> Remove
                   </button>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+                <div className="md:col-span-3 min-w-0">
+                  <label className="form-label" htmlFor={`mill-old-${index}`}>
+                    Mill Old
+                  </label>
+                  <input
+                    id={`mill-old-${index}`}
+                    type="text"
+                    className="form-control truncate"
+                    value={detail.millOldFabricSortNo || ''}
+                    onChange={(event) => updateMillField(index, 'millOldFabricSortNo', event.target.value)}
+                    placeholder="Supplier mill old sort no"
+                    aria-label="Mill Old"
+                  />
+                </div>
+                <div className="md:col-span-3 min-w-0">
+                  <label className="form-label" htmlFor={`mill-new-${index}`}>
+                    Mill New
+                  </label>
+                  <input
+                    id={`mill-new-${index}`}
+                    type="text"
+                    className="form-control truncate"
+                    value={detail.millNewFabricSortNo || ''}
+                    onChange={(event) => updateMillField(index, 'millNewFabricSortNo', event.target.value)}
+                    placeholder="Supplier mill new sort no"
+                    aria-label="Mill New"
+                  />
                 </div>
               </div>
             </div>

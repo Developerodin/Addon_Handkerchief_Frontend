@@ -25,6 +25,8 @@ function mapFabricDetailsFromApi(details: unknown[] | undefined): FabricSupplier
       fabricCatalogId: getLookupId(row.fabricCatalogId),
       fabricName: row.fabricName || '',
       fabricSortNo: row.fabricSortNo || '',
+      millOldFabricSortNo: row.millOldFabricSortNo || '',
+      millNewFabricSortNo: row.millNewFabricSortNo || '',
       fabricTypeName: row.fabricTypeName || '',
       colourName: row.colourName || '',
     };
@@ -137,6 +139,8 @@ function EditFabricSupplierPage({ params }: { params: { id: string } }) {
         tearWeight,
         fabricDetails: fabricDetails.map((detail) => ({
           fabricCatalogId: detail.fabricCatalogId,
+          millOldFabricSortNo: (detail.millOldFabricSortNo || '').trim(),
+          millNewFabricSortNo: (detail.millNewFabricSortNo || '').trim(),
         })),
         bankDetails: {
           bankName: formData.bankName.trim(),
