@@ -407,17 +407,9 @@ const AddProductPage = () => {
         alert('Please fill in all required fields');
         return;
       }
-      if (!generalForm.vendorCode || generalForm.vendorCode.trim() === '') {
-        alert('Please fill in all required fields');
-        return;
-      }
     } else {
       if (!generalForm.name || generalForm.name.trim() === '' || !generalForm.category ||
           (!generalForm.factoryCode || generalForm.factoryCode.trim() === '')) {
-        alert('Please fill in all required fields.');
-        return;
-      }
-      if (!generalForm.vendorCode || generalForm.vendorCode.trim() === '') {
         alert('Please fill in all required fields.');
         return;
       }
@@ -842,13 +834,14 @@ const AddProductPage = () => {
                                   onChange={(value) => handleGeneralChange('materialCode', value)}
                                 />
                                 <div>
-                                  <label className="form-label required">Vendor Code</label>
+                                  <label className="form-label" htmlFor="vendorCode">Vendor Code</label>
                                   <input 
+                                    id="vendorCode"
                                     type="text" 
                                     className="form-control"
+                                    aria-label="Vendor code"
                                     value={generalForm.vendorCode}
                                     onChange={(e) => handleGeneralChange('vendorCode', e.target.value)}
-                                    required
                                   />
                                 </div>
                                 <div>
@@ -998,13 +991,14 @@ const AddProductPage = () => {
                                   onChange={(value) => handleGeneralChange('materialCode', value)}
                                 />
                                 <div>
-                                  <label className="form-label required">Vendor Code</label>
+                                  <label className="form-label" htmlFor="vendorCode">Vendor Code</label>
                                   <input 
+                                    id="vendorCode"
                                     type="text" 
                                     className="form-control"
+                                    aria-label="Vendor code"
                                     value={generalForm.vendorCode}
                                     onChange={(e) => handleGeneralChange('vendorCode', e.target.value)}
-                                    required
                                   />
                                 </div>
                                 <div>

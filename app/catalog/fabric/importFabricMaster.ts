@@ -29,6 +29,7 @@ export interface FabricMasterExcelRow {
   'Fabric Sort No.'?: string;
   'Fabric Type'?: string;
   Color?: string;
+  Colour?: string;
   Quality?: string;
   Yarn?: string;
   Count?: string;
@@ -41,6 +42,7 @@ export interface FabricMasterExcelRow {
   'Stitch type'?: string;
   GSM?: string | number;
   'GSM Measurement'?: string;
+  /** Legacy weight header — mapped to GSM */
   GLM?: string | number;
   'GLM Measurement'?: string;
   'Finished Width'?: string | number;
@@ -54,6 +56,40 @@ export interface FabricMasterExcelRow {
   Status?: string;
   Remarks?: string;
   Remark?: string;
+  /** Removed from fabric master — ignored if present on old sheets */
+  'Mill Old Fabric Sort No.'?: string;
+  'Mill New Fabric Sort No.'?: string;
+  millOldFabricSortNo?: string;
+  millNewFabricSortNo?: string;
+}
+
+/**
+ * Reads a cell by exact key, then case-insensitive trimmed match.
+ * @param row - Normalized Excel row
+ * @param keys - Preferred header names in order
+ */
+function getRowVal(row: FabricMasterExcelRow, ...keys: string[]): unknown {
+  for (const key of keys) {
+    const direct = (row as Record<string, unknown>)[key];
+    if (direct !== undefined && direct !== null && String(direct).trim() !== '') return direct;
+  }
+  const entries = Object.entries(row as Record<string, unknown>);
+  for (const key of keys) {
+    const keyLower = key.toLowerCase();
+    const found = entries.find(([k]) => k.trim().toLowerCase() === keyLower);
+    if (found && found[1] !== undefined && found[1] !== null && String(found[1]).trim() !== '') {
+      return found[1];
+    }
+  }
+  return undefined;
+}
+
+/**
+ * String cell helper.
+ */
+function rowStr(row: FabricMasterExcelRow, ...keys: string[]): string {
+  const val = getRowVal(row, ...keys);
+  return val == null ? '' : String(val).trim();
 }
 
 export interface FabricImportResult {
@@ -174,65 +210,77 @@ export async function importFabricMasterRows(
   for (let i = 0; i < rows.length; i += 1) {
     const row = rows[i];
     try {
+      const fabricTypeName = rowStr(row, 'Fabric Type');
+      const colourName = rowStr(row, 'Color', 'Colour');
+      const qualityName = rowStr(row, 'Quality');
+      const yarnName = rowStr(row, 'Yarn');
+      const countName = rowStr(row, 'Count');
+
       const generatedName = buildFabricCatalogName({
-        fabricTypeName: (row['Fabric Type'] || '').toString(),
-        colourName: (row.Color || '').toString(),
-        qualityName: (row.Quality || '').toString(),
-        yarnName: (row.Yarn || '').toString(),
-        countName: (row.Count || '').toString(),
+        fabricTypeName,
+        colourName,
+        qualityName,
+        yarnName,
+        countName,
       });
       if (!generatedName) {
         throw new Error('Set at least one of fabric type, color, quality, yarn, or count');
       }
 
-      const fabricSortNo = (row['Fabric Sort No.'] || '').toString().trim();
+      const fabricSortNo = rowStr(row, 'Fabric Sort No.', 'Fabric Sort No');
       const payload = {
         fabricSortNo,
-        fabricType: await ensureLookup(types, (row['Fabric Type'] || '').toString(), (name) =>
+        fabricType: await ensureLookup(types, fabricTypeName, (name) =>
           fabricTypeApi.create({ name, status: 'active' })
         ),
-        color: await ensureLookup(colors, (row.Color || '').toString(), (name) =>
+        color: await ensureLookup(colors, colourName, (name) =>
           fabricColorApi.create({ name, colorCode: colorCodeFromName(name), status: 'active' })
         ),
-        quality: await ensureLookup(qualities, (row.Quality || '').toString(), (name) =>
+        quality: await ensureLookup(qualities, qualityName, (name) =>
           fabricQualityApi.create({ name, composition: name, status: 'active' })
         ),
-        yarn: await ensureLookup(yarns, (row.Yarn || '').toString(), (name) =>
+        yarn: await ensureLookup(yarns, yarnName, (name) =>
           fabricYarnApi.create({ name, status: 'active' })
         ),
-        count: await ensureLookup(counts, (row.Count || '').toString(), (name) =>
+        count: await ensureLookup(counts, countName, (name) =>
           fabricCountApi.create({ name, status: 'active' })
         ),
-        construction: (row.Construction || '').toString().trim(),
-        weave: (row.Weave || '').toString().trim(),
-        design: normalizeFabricDesign((row.Design || '').toString()),
-        wash: normalizeFabricWash((row.Wash || '').toString()),
-        finish: normalizeFabricFinish((row.Finish || '').toString()),
+        construction: rowStr(row, 'Construction'),
+        weave: rowStr(row, 'Weave'),
+        design: normalizeFabricDesign(rowStr(row, 'Design')),
+        wash: normalizeFabricWash(rowStr(row, 'Wash')),
+        finish: normalizeFabricFinish(rowStr(row, 'Finish')),
         stitchType: normalizeFabricStitchType(
-          (row['Stitch Type'] || row['Stitch type'] || '').toString(),
+          rowStr(row, 'Stitch Type', 'Stitch type'),
           stitchTypeOptions
         ),
-        gsm: parseNumber(row.GSM ?? row.GLM),
+        gsm: parseNumber(
+          (getRowVal(row, 'GSM', 'GLM') as string | number | undefined)
+        ),
         gsmMeasurement: findLookupId(
           measurements,
-          (row['GSM Measurement'] || row['GLM Measurement'] || '').toString()
+          rowStr(row, 'GSM Measurement', 'GLM Measurement')
         ),
-        finishedWidth: parseNumber(row['Finished Width']),
+        finishedWidth: parseNumber(
+          getRowVal(row, 'Finished Width') as string | number | undefined
+        ),
         finishedWidthMeasurement: findLookupId(
           measurements,
-          (row['Finished Width Measurement'] || '').toString()
+          rowStr(row, 'Finished Width Measurement')
         ),
-        rate: parseNumber(row.Rate),
-        gst: (row.GST || '').toString().trim(),
-        hsnCode: (row['HSN Code'] || '').toString().trim(),
-        minQuantity: parseNumber(row['Min Quantity in Meter'] ?? row['Min Quantity in Kg']),
-        status: (row.Status?.toString()?.toLowerCase() === 'inactive' ? 'inactive' : 'active') as
+        rate: parseNumber(getRowVal(row, 'Rate') as string | number | undefined),
+        gst: rowStr(row, 'GST'),
+        hsnCode: rowStr(row, 'HSN Code'),
+        minQuantity: parseNumber(
+          getRowVal(row, 'Min Quantity in Meter', 'Min Quantity in Kg') as string | number | undefined
+        ),
+        status: (rowStr(row, 'Status').toLowerCase() === 'inactive' ? 'inactive' : 'active') as
           | 'active'
           | 'inactive',
-        remark: (row.Remarks || row.Remark || '').toString().trim(),
+        remark: rowStr(row, 'Remarks', 'Remark'),
       };
 
-      const sheetId = (row.ID || '').toString().trim();
+      const sheetId = rowStr(row, 'ID');
       const byId = sheetId ? allFabrics.find((fabric) => fabric.id === sheetId) : undefined;
       const bySort = fabricSortNo
         ? allFabrics.find(

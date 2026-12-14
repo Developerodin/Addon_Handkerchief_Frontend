@@ -13,36 +13,15 @@ import {
   getLookupName,
   listFabricCatalogs,
 } from '@/shared/services/fabricCatalogService';
-import { importFabricMasterRows, FabricMasterExcelRow } from './importFabricMaster';
+import { importFabricMasterRows } from './importFabricMaster';
+import {
+  buildFabricMasterInstructions,
+  buildFabricMasterTemplateRows,
+  normalizeFabricMasterRows,
+  toFabricMasterExportRow,
+} from './fabricMasterExcel';
 
 const excelColWidths = Array.from({ length: 26 }, () => ({ wch: 16 }));
-
-const toExportRow = (fabric: FabricCatalog) => ({
-  'ID': fabric.id,
-  'Fabric Sort No.': fabric.fabricSortNo || '',
-  'Fabric Type': fabric.fabricTypeName || getLookupName(fabric.fabricType),
-  'Color': fabric.colourName || getLookupName(fabric.color),
-  'Quality': fabric.qualityName || getLookupName(fabric.quality),
-  'Yarn': fabric.yarnName || getLookupName(fabric.yarn),
-  'Count': fabric.countName || getLookupName(fabric.count),
-  'Construction': fabric.construction || '',
-  'Weave': fabric.weave || '',
-  'Design': fabric.design || '',
-  'Wash': fabric.wash || '',
-  'Finish': fabric.finish || '',
-  'Stitch Type': fabric.stitchType || '',
-  'GSM': fabric.gsm ?? '',
-  'GSM Measurement': fabric.gsmMeasurementName || getLookupName(fabric.gsmMeasurement),
-  'Finished Width': fabric.finishedWidth ?? '',
-  'Finished Width Measurement':
-    fabric.finishedWidthMeasurementName || getLookupName(fabric.finishedWidthMeasurement),
-  'Rate': fabric.rate ?? '',
-  'GST': fabric.gst || '',
-  'HSN Code': fabric.hsnCode || '',
-  'Min Quantity in Meter': fabric.minQuantity ?? '',
-  'Status': fabric.status,
-  'Remarks': fabric.remark || '',
-});
 
 const fabricDataColumns: UiTableColumn<FabricCatalog>[] = [
   { key: 'name', label: 'Name', render: (row) => <span className="font-bold text-gray-900">{row.name}</span> },
@@ -109,36 +88,12 @@ const FabricMasterPage = () => {
 
   const handleExportTemplate = () => {
     try {
-      const sampleData = [
-        {
-          'Fabric Sort No.': 'FC-VOILE-01',
-          'Fabric Type': 'Voile',
-          Color: 'White',
-          Quality: 'Premium',
-          Yarn: "60's",
-          Count: '60COMPX60COMP',
-          Construction: '92x80',
-          Weave: 'Plain',
-          Design: 'Plain',
-          Wash: 'Yes',
-          Finish: 'NA',
-          'Stitch Type': 'Hem 1',
-          GSM: 60,
-          'GSM Measurement': 'GSM',
-          'Finished Width': 44,
-          'Finished Width Measurement': 'Inch',
-          Rate: 85,
-          GST: '5',
-          'HSN Code': '52082100',
-          'Min Quantity in Meter': 50,
-          Status: 'active',
-          Remarks: 'Handkerchief base fabric',
-        },
-      ];
-      const ws = XLSX.utils.json_to_sheet(sampleData);
-      ws['!cols'] = excelColWidths;
       const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'Fabric Master Template');
+      const ws = XLSX.utils.json_to_sheet(buildFabricMasterTemplateRows());
+      ws['!cols'] = excelColWidths;
+      XLSX.utils.book_append_sheet(wb, ws, 'Fabric Master');
+      const wsInstructions = XLSX.utils.json_to_sheet(buildFabricMasterInstructions());
+      XLSX.utils.book_append_sheet(wb, wsInstructions, 'Instructions');
       XLSX.writeFile(wb, 'fabric_master_import_template.xlsx');
       toast.success('Template downloaded successfully');
     } catch (err) {
@@ -150,7 +105,7 @@ const FabricMasterPage = () => {
   const handleExport = async () => {
     try {
       const data = await listFabricCatalogs({ page: 1, limit: 100000 });
-      const exportData = data.results.map(toExportRow);
+      const exportData = data.results.map(toFabricMasterExportRow);
       const ws = XLSX.utils.json_to_sheet(exportData);
       ws['!cols'] = excelColWidths;
       const wb = XLSX.utils.book_new();
@@ -173,8 +128,18 @@ const FabricMasterPage = () => {
       reader.onload = async (ev) => {
         try {
           const workbook = XLSX.read(ev.target?.result, { type: 'array' });
-          const worksheet = workbook.Sheets[workbook.SheetNames[0]];
-          const jsonData = XLSX.utils.sheet_to_json(worksheet) as FabricMasterExcelRow[];
+          // Prefer the Fabric Master sheet; skip Instructions if present
+          const sheetName =
+            workbook.SheetNames.find((name) => name.toLowerCase().includes('fabric')) ||
+            workbook.SheetNames[0];
+          const worksheet = workbook.Sheets[sheetName];
+          const rawRows = XLSX.utils.sheet_to_json(worksheet) as Record<string, unknown>[];
+          const jsonData = normalizeFabricMasterRows(rawRows);
+          if (jsonData.length === 0) {
+            list.setImportProgress(null);
+            toast.error('No rows found in the Excel file', { id: loadingToast });
+            return;
+          }
           const { successCount, errorCount, firstError } = await importFabricMasterRows(jsonData, (percent) => {
             list.setImportProgress(percent);
           });
@@ -228,7 +193,7 @@ const FabricMasterPage = () => {
         }}
         helpContent={catalogHelpBlock(
           'Fabric Master Management',
-          'Manage handkerchief fabric catalog — mill sort numbers, type, color, quality, yarn, count, design, wash, finish, stitch type, GSM, finished width, rate, HSN/GST, and remarks.',
+          'Manage handkerchief fabric catalog — sort number, type, color, quality, yarn, count, design, wash, finish, stitch type, GSM, finished width, rate, HSN/GST, and remarks. Mill Old/New belong on Fabric Suppliers.',
           [
             'Search, paginate, and export fabrics',
             'Import via Excel. Leave Name off the sheet — the server builds it from type, color, quality, yarn, and count',

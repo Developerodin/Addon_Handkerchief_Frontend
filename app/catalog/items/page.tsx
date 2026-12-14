@@ -32,10 +32,16 @@ interface Product {
   name: string;
   softwareCode: string;
   internalCode: string;
+  articleName?: string;
   knittingCode?: string;
   materialCode?: string;
   vendorCode: string;
+  vendorName?: string;
+  piecesPerCut?: 3 | 4;
   factoryCode: string;
+  hsnCode?: string;
+  gst?: string;
+  productionType?: string;
   styleCode: string;
   eanCode: string;
   description: string;
@@ -342,17 +348,59 @@ const ProductListPage = () => {
     }
   };
 
-  // Helper function to get allowed fields based on user type
+  /**
+   * Excel columns for Template / Import / Export — mirrors the item form fields for the current role.
+   */
   const getAllowedFields = () => {
     if (isProduction) {
-      return ['ID', 'Factory Code', 'Needles', 'Material Code'];
-    } else if (isFinal) {
-      return ['ID', 'Description', 'Needles', 'Material Code'];
-    } else if (isDesign) {
-      return ['ID', 'Name', 'Category', 'Software Code', 'Internal Code', 'Knitting Code', 'Vendor Code', 'Needles', 'Material Code'];
-    } else {
-      return ['ID', 'Name', 'Category', 'Software Code', 'Internal Code', 'Knitting Code', 'Vendor Code', 'Factory Code', 'Description', 'Needles', 'Material Code'];
+      return ['ID', 'Production Type', 'Factory Code', 'Needles', 'Material Code'];
     }
+    if (isFinal) {
+      return ['ID', 'Production Type', 'Factory Code', 'Description', 'Needles', 'Material Code'];
+    }
+    if (isDesign) {
+      return [
+        'ID',
+        'Name',
+        'Category',
+        'Software Code',
+        'Article Name',
+        'Vendor Code',
+        'Vendor Name',
+        'Pieces per Cut',
+        'HSN Code',
+        'GST',
+        'Needles',
+        'Material Code',
+      ];
+    }
+    return [
+      'ID',
+      'Name',
+      'Category',
+      'Software Code',
+      'Article Name',
+      'Vendor Code',
+      'Vendor Name',
+      'Pieces per Cut',
+      'HSN Code',
+      'GST',
+      'Production Type',
+      'Factory Code',
+      'Description',
+      'Needles',
+      'Material Code',
+    ];
+  };
+
+  /**
+   * Required Excel fields for create/update guidance — matches UI validation (vendor code optional).
+   */
+  const getRequiredFields = () => {
+    if (isProduction) return 'Factory Code, Production Type, Needles';
+    if (isFinal) return 'Factory Code, Production Type (Description and Style Code IDs optional)';
+    if (isDesign) return 'Name, Category (Vendor Code optional; Needles required when attribute exists)';
+    return 'Name, Category, Factory Code, Production Type (Vendor Code and Style Code IDs optional; Needles required when attribute exists)';
   };
 
   // Helper: resolve style code item to ID (product.styleCodes can be ID strings or objects)
@@ -387,35 +435,49 @@ const ProductListPage = () => {
         case 'Name':
           exportObj['Name'] = product.name;
           break;
-        case 'Category':
+        case 'Category': {
           const categoryId = typeof product.category === 'object' && product.category !== null 
             ? product.category.id 
             : product.category;
           exportObj['Category'] = categoryId ? (categoryNameMapping[categoryId] || getCategoryName(categoryId)) : '';
           break;
+        }
         case 'Software Code':
           exportObj['Software Code'] = product.softwareCode;
           break;
-        case 'Internal Code':
-          exportObj['Internal Code'] = product.internalCode;
-          break;
-        case 'Knitting Code':
-          exportObj['Knitting Code'] = product.knittingCode || '';
+        case 'Article Name':
+          exportObj['Article Name'] = product.articleName || '';
           break;
         case 'Vendor Code':
-          exportObj['Vendor Code'] = product.vendorCode;
+          exportObj['Vendor Code'] = product.vendorCode || '';
+          break;
+        case 'Vendor Name':
+          exportObj['Vendor Name'] = product.vendorName || '';
+          break;
+        case 'Pieces per Cut':
+          exportObj['Pieces per Cut'] = product.piecesPerCut === 4 ? 4 : 3;
+          break;
+        case 'HSN Code':
+          exportObj['HSN Code'] = product.hsnCode || '';
+          break;
+        case 'GST':
+          exportObj['GST'] = product.gst || '';
+          break;
+        case 'Production Type':
+          exportObj['Production Type'] = product.productionType || 'normal';
           break;
         case 'Factory Code':
-          exportObj['Factory Code'] = product.factoryCode;
+          exportObj['Factory Code'] = product.factoryCode || '';
           break;
         case 'Description':
-          exportObj['Description'] = product.description;
+          exportObj['Description'] = product.description || '';
           break;
-        case 'Needles':
+        case 'Needles': {
           const needlesKey = product.attributes && Object.keys(product.attributes).find(k => k.toLowerCase() === 'needles');
           const needlesVal = needlesKey ? product.attributes![needlesKey] : '';
           exportObj['Needles'] = (needlesVal && attrValueToName[needlesVal]) ? attrValueToName[needlesVal] : (needlesVal || '');
           break;
+        }
         case 'Material Code': {
           const stored = product.materialCode || '';
           const materialKey = !stored && product.attributes
@@ -428,8 +490,8 @@ const ProductListPage = () => {
       }
     });
 
-    // Add style code columns for non-production: only Style Code ID 1, 2, 3... (no EAN/MRP/name to avoid confusion)
-    if (!isProduction) {
+    // Style codes: admin + final only (design/production forms do not manage them)
+    if (!isProduction && !isDesign) {
       const list = product.styleCodes || [];
       const count = list.length === 0 ? 1 : list.length;
       for (let index = 0; index < count; index++) {
@@ -1065,24 +1127,28 @@ const ProductListPage = () => {
       const wb = XLSX.utils.book_new();
       const allowedFields = getAllowedFields();
 
-      // Build template with fixed column order so Style Code ID, Needles always visible where applicable
+      /**
+       * Builds one example template row using current role columns.
+       * @param exampleNum - 1-based example index for sample values
+       */
       const buildTemplateRow = (exampleNum: number) => {
         const row: Record<string, any> = {};
-        // Base fields in consistent order
         if (allowedFields.includes('ID')) row['ID'] = exampleNum === 1 ? '680c7a2bc30d1e00643b84e8' : '68246cc23d04e20065d3d60a';
         if (allowedFields.includes('Name')) row['Name'] = `Example Product ${exampleNum}`;
         if (allowedFields.includes('Category')) row['Category'] = exampleNum === 1 ? 'Electronics' : 'Clothing';
         if (allowedFields.includes('Software Code')) row['Software Code'] = exampleNum === 1 ? 'PRD-M9XTTW8I-85T1C' : 'PRD-MANS85IE-BW0YJ';
-        if (allowedFields.includes('Internal Code')) row['Internal Code'] = exampleNum === 1 ? '123' : 'INT-67890';
-        if (allowedFields.includes('Knitting Code')) row['Knitting Code'] = exampleNum === 1 ? 'KNIT-123' : 'KNIT-67890';
-        if (allowedFields.includes('Vendor Code')) row['Vendor Code'] = exampleNum === 1 ? '456' : 'VEN-67890';
+        if (allowedFields.includes('Article Name')) row['Article Name'] = exampleNum === 1 ? 'Article A' : 'Article B';
+        if (allowedFields.includes('Vendor Code')) row['Vendor Code'] = exampleNum === 1 ? '456' : '';
+        if (allowedFields.includes('Vendor Name')) row['Vendor Name'] = exampleNum === 1 ? 'Vendor One' : '';
+        if (allowedFields.includes('Pieces per Cut')) row['Pieces per Cut'] = exampleNum === 1 ? 3 : 4;
+        if (allowedFields.includes('HSN Code')) row['HSN Code'] = exampleNum === 1 ? '6109' : '';
+        if (allowedFields.includes('GST')) row['GST'] = exampleNum === 1 ? '5' : '12';
+        if (allowedFields.includes('Production Type')) row['Production Type'] = exampleNum === 1 ? 'normal' : 'embroidery';
         if (allowedFields.includes('Factory Code')) row['Factory Code'] = exampleNum === 1 ? '789' : 'FAC-67890';
         if (allowedFields.includes('Description')) row['Description'] = exampleNum === 1 ? 'Example product description' : 'Another example product';
-        // Needles: pass option value name (string from masters); backend expects e.g. attributes.Needles: "7 GG"
         if (allowedFields.includes('Needles')) row['Needles'] = exampleNum === 1 ? '7 GG' : '10 GG';
         if (allowedFields.includes('Material Code')) row['Material Code'] = '';
-        // Style codes: only Style Code ID 1, 2, 3... (no EAN/MRP columns)
-        if (!isProduction) {
+        if (!isProduction && !isDesign) {
           row['Style Code ID 1'] = exampleNum === 1 ? '6990090b7cd417242c5e848f' : '';
           row['Style Code ID 2'] = '';
           row['Style Code ID 3'] = '';
@@ -1095,28 +1161,18 @@ const ProductListPage = () => {
       const ws = XLSX.utils.json_to_sheet(templateData);
       XLSX.utils.book_append_sheet(wb, ws, 'Products');
 
-      // Add instructions sheet with user-specific requirements
-      const getRequiredFields = () => {
-        if (isProduction) return 'Factory Code (Needles optional)';
-        if (isFinal) return 'Description, and at least one Style Code ID (Style Code ID 1, 2, 3...)';
-        if (isDesign) return 'Name, Category, Internal Code, Vendor Code';
-        return 'Name, and at least one Style Code ID (Style Code ID 1, 2, 3...)';
-      };
-
       const instructionsTemplate = [
         { 'Instructions': 'How to use this template:', '': '' },
-        { 'Instructions': '0. Style Code ID 1, 2, 3…: fill only the style code IDs from the Style Code master. Needles = option value name from masters (e.g. "7 GG"); you can use ID or name, system passes the name string to backend.', '': '' },
-        { 'Instructions': '1. The Products sheet contains product information fields based on your user role.', '': '' },
+        { 'Instructions': '1. The Products sheet columns match the item form fields for your user role.', '': '' },
         { 'Instructions': `2. Required fields: ${getRequiredFields()}`, '': '' },
-        { 'Instructions': '3. Category must be the exact name of a category from your system (not ID).', '': '' },
-        { 'Instructions': '4. The system will automatically map category names to their IDs.', '': '' },
-        { 'Instructions': '5. ID field: Leave empty for new products, include ID for updating existing products.', '': '' },
-        { 'Instructions': '6. Software Code: Leave empty for new products (auto-generated), include for updates.', '': '' },
-        { 'Instructions': '7. Only fill in the fields visible in this template based on your user role.', '': '' },
-        { 'Instructions': '8. If a category name is not found, the product will be created without a category.', '': '' },
-        { 'Instructions': '9. Style Codes: Use Style Code ID 1, Style Code ID 2, etc. with IDs from the Style Code master. Fill only the ID – no other columns needed.', '': '' },
-        { 'Instructions': '11. Needles: Use the Needles option value name from the attribute master (e.g. "7 GG"). Backend expects attributes.Needles as string from masters. You can use ID or option name in Excel; system passes the resolved name string on import.', '': '' },
-        { 'Instructions': '12. Material Code: Free text. Type the code as it should be stored. Leave blank if the item has no material code.', '': '' }
+        { 'Instructions': '3. Optional: Vendor Code, Vendor Name, Article Name, Pieces per Cut (3 or 4), HSN Code, GST, Material Code, Description, Style Code IDs.', '': '' },
+        { 'Instructions': '4. Category must be the exact category name from masters (not ID). System maps name → id.', '': '' },
+        { 'Instructions': '5. ID: leave empty to create; include ID to update an existing product.', '': '' },
+        { 'Instructions': '6. Software Code: leave empty on create (auto-generated); keep for reference on updates.', '': '' },
+        { 'Instructions': '7. Production Type: normal | embroidery | sticker.', '': '' },
+        { 'Instructions': '8. Style Code ID 1, 2, 3…: IDs from Style Code master only (admin/final roles).', '': '' },
+        { 'Instructions': '9. Needles: option value name from attribute master (e.g. "7 GG"). ID or name accepted; import stores the name.', '': '' },
+        { 'Instructions': '10. Material Code: free text. Leave blank if none.', '': '' },
       ];
       const wsInstructions = XLSX.utils.json_to_sheet(instructionsTemplate);
       XLSX.utils.book_append_sheet(wb, wsInstructions, 'Instructions');
@@ -1570,17 +1626,45 @@ const ProductListPage = () => {
             return ids;
           };
 
-          // Transform data for bulk import - use getRowVal for all fields so export/template column names match (trim + case-insensitive)
+          /**
+           * Maps category name from Excel to category id.
+           * @param categoryName - Category display name from the sheet
+           */
+          const resolveCategoryId = (categoryName: string): string => {
+            const trimmed = categoryName.trim();
+            if (!trimmed) return '';
+            const mapped = categoryMapping[trimmed.toLowerCase()];
+            if (!mapped) console.warn(`Category "${trimmed}" not found in the system`);
+            return mapped || '';
+          };
+
+          /**
+           * Reads optional string columns shared by design/admin forms.
+           * @param row - Normalized Excel row
+           * @param productData - Mutable import payload
+           */
+          const applySharedOptionalFields = (row: any, productData: any) => {
+            productData.articleName = String(getRowVal(row, 'Article Name') ?? '').trim() || '';
+            productData.vendorCode = String(getRowVal(row, 'Vendor Code') ?? '').trim() || '';
+            productData.vendorName = String(getRowVal(row, 'Vendor Name') ?? '').trim() || '';
+            productData.hsnCode = String(getRowVal(row, 'HSN Code') ?? '').trim() || '';
+            productData.gst = String(getRowVal(row, 'GST') ?? '').trim() || '';
+            const piecesRaw = String(getRowVal(row, 'Pieces per Cut') ?? '').trim();
+            if (piecesRaw) {
+              const pieces = Number(piecesRaw);
+              if (pieces === 3 || pieces === 4) productData.piecesPerCut = pieces;
+            }
+          };
+
+          // Transform data for bulk import — columns match Template / Export / form
           const transformedProducts = validProducts.map((row: any) => {
             const idVal = getRowVal(row, 'ID');
             const productId = idVal !== undefined && idVal !== null && String(idVal).trim() !== '' ? String(idVal).trim() : undefined;
             const productData: any = {
-              id: productId, // For updates
+              id: productId,
             };
 
-            // styleCodes: array of IDs e.g. ["6990090b7cd417242c5e848f"]
-            const styleCodeIds = !isProduction ? extractStyleCodeIds(row) : [];
-            // attributes: { Needles: "7 GG" } - pass option value name (string from masters)
+            const styleCodeIds = !isProduction && !isDesign ? extractStyleCodeIds(row) : [];
             const needlesVal = String(getRowVal(row, 'Needles') ?? '').trim();
             if (needlesVal) {
               productData.attributes = productData.attributes || {};
@@ -1592,48 +1676,65 @@ const ProductListPage = () => {
               productData.materialCode = materialCodeVal;
             }
 
-            // Only include fields allowed for this user type
+            const productionTypeVal = String(getRowVal(row, 'Production Type') ?? '').trim().toLowerCase();
+            if (productionTypeVal) productData.productionType = productionTypeVal;
+
             if (isProduction) {
               productData.factoryCode = String(getRowVal(row, 'Factory Code') ?? '').trim() || '';
             } else if (isFinal) {
+              productData.factoryCode = String(getRowVal(row, 'Factory Code') ?? '').trim() || '';
               productData.description = String(getRowVal(row, 'Description') ?? '').trim() || '';
               if (styleCodeIds.length > 0) productData.styleCodes = styleCodeIds;
             } else if (isDesign) {
-              const categoryName = String(getRowVal(row, 'Category') ?? '').trim();
-              let categoryId = '';
-              if (categoryName) {
-                const mappedCategoryId = categoryMapping[categoryName.toLowerCase()];
-                if (mappedCategoryId) categoryId = mappedCategoryId;
-                else console.warn(`Category "${categoryName}" not found in the system`);
-              }
               productData.name = String(getRowVal(row, 'Name') ?? '').trim() || '';
-              productData.softwareCode = (() => { const v = getRowVal(row, 'Software Code'); return v !== undefined && v !== null && String(v).trim() !== '' ? String(v).trim() : undefined; })();
-              productData.internalCode = String(getRowVal(row, 'Internal Code') ?? '').trim() || '';
-              productData.knittingCode = String(getRowVal(row, 'Knitting Code') ?? '').trim() || '';
-              productData.vendorCode = String(getRowVal(row, 'Vendor Code') ?? '').trim() || '';
-              productData.category = categoryId;
-              if (styleCodeIds.length > 0) productData.styleCodes = styleCodeIds;
+              productData.softwareCode = (() => {
+                const v = getRowVal(row, 'Software Code');
+                return v !== undefined && v !== null && String(v).trim() !== '' ? String(v).trim() : undefined;
+              })();
+              productData.category = resolveCategoryId(String(getRowVal(row, 'Category') ?? ''));
+              applySharedOptionalFields(row, productData);
             } else {
-              const categoryName = String(getRowVal(row, 'Category') ?? '').trim();
-              let categoryId = '';
-              if (categoryName) {
-                const mappedCategoryId = categoryMapping[categoryName.toLowerCase()];
-                if (mappedCategoryId) categoryId = mappedCategoryId;
-                else console.warn(`Category "${categoryName}" not found in the system`);
-              }
               productData.name = String(getRowVal(row, 'Name') ?? '').trim() || '';
-              productData.internalCode = String(getRowVal(row, 'Internal Code') ?? '').trim() || '';
-              productData.knittingCode = String(getRowVal(row, 'Knitting Code') ?? '').trim() || '';
-              productData.vendorCode = String(getRowVal(row, 'Vendor Code') ?? '').trim() || '';
+              productData.softwareCode = (() => {
+                const v = getRowVal(row, 'Software Code');
+                return v !== undefined && v !== null && String(v).trim() !== '' ? String(v).trim() : undefined;
+              })();
+              productData.category = resolveCategoryId(String(getRowVal(row, 'Category') ?? ''));
               productData.factoryCode = String(getRowVal(row, 'Factory Code') ?? '').trim() || '';
               productData.description = String(getRowVal(row, 'Description') ?? '').trim() || '';
-              productData.category = categoryId;
-              productData.softwareCode = (() => { const v = getRowVal(row, 'Software Code'); return v !== undefined && v !== null && String(v).trim() !== '' ? String(v).trim() : undefined; })();
+              applySharedOptionalFields(row, productData);
               if (styleCodeIds.length > 0) productData.styleCodes = styleCodeIds;
             }
 
             return productData;
           });
+
+          // Role-aligned required-field checks (vendor code optional)
+          const validationErrors: string[] = [];
+          transformedProducts.forEach((p: any, index: number) => {
+            const rowLabel = `Row ${index + 1}${p.name ? ` (${p.name})` : ''}`;
+            const isUpdate = Boolean(p.id);
+            if (isProduction) {
+              if (!isUpdate) validationErrors.push(`${rowLabel}: ID is required (production import updates existing products only)`);
+              if (!String(p.factoryCode || '').trim()) validationErrors.push(`${rowLabel}: Factory Code is required`);
+            } else if (isFinal) {
+              if (!isUpdate) validationErrors.push(`${rowLabel}: ID is required (final import updates existing products only)`);
+              if (!String(p.factoryCode || '').trim()) validationErrors.push(`${rowLabel}: Factory Code is required`);
+            } else if (isDesign) {
+              if (!isUpdate && !String(p.name || '').trim()) validationErrors.push(`${rowLabel}: Name is required for new products`);
+              if (!isUpdate && !p.category) validationErrors.push(`${rowLabel}: Category is required for new products`);
+            } else {
+              if (!isUpdate && !String(p.name || '').trim()) validationErrors.push(`${rowLabel}: Name is required for new products`);
+              if (!isUpdate && !p.category) validationErrors.push(`${rowLabel}: Category is required for new products`);
+              if (!String(p.factoryCode || '').trim()) validationErrors.push(`${rowLabel}: Factory Code is required`);
+            }
+          });
+          if (validationErrors.length > 0) {
+            toast.error(validationErrors.slice(0, 5).join('\n') + (validationErrors.length > 5 ? `\n...and ${validationErrors.length - 5} more` : ''));
+            setImportProgress(null);
+            toast.dismiss(loadingToast);
+            return;
+          }
 
           setImportProgress(75);
 

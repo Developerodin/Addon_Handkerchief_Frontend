@@ -1,9 +1,17 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'react-hot-toast';
+import * as XLSX from 'xlsx';
 import { CatalogLookupSelectModal } from '@/shared/components/catalog/CatalogLookupSelectModal';
 import { FabricCatalog, listFabricCatalogs } from '@/shared/services/fabricCatalogService';
 import { FabricSupplierFabricDetail } from '@/shared/services/fabricSupplierService';
+import {
+  buildFabricDetailsInstructions,
+  buildFabricDetailsTemplateRows,
+  parseFabricDetailsImport,
+  toFabricDetailsExportRows,
+} from '@/shared/utils/fabricSupplierDetailsExcel';
 
 export type FabricDetailFormRow = FabricSupplierFabricDetail;
 
@@ -47,6 +55,8 @@ export function FabricSupplierDetailsSection({ value, onChange }: FabricSupplier
   const [isLoadingFabrics, setIsLoadingFabrics] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
   const [modalRowIndex, setModalRowIndex] = useState<number | null>(null);
+  const [isImporting, setIsImporting] = useState(false);
+  const importInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const loadFabrics = async () => {
@@ -62,6 +72,95 @@ export function FabricSupplierDetailsSection({ value, onChange }: FabricSupplier
     };
     loadFabrics();
   }, []);
+
+  /**
+   * Downloads the Fabric Details Excel template (with Instructions sheet).
+   */
+  const handleDownloadTemplate = () => {
+    try {
+      const wb = XLSX.utils.book_new();
+      const ws = XLSX.utils.json_to_sheet(buildFabricDetailsTemplateRows());
+      ws['!cols'] = [{ wch: 26 }, { wch: 18 }, { wch: 28 }, { wch: 16 }, { wch: 16 }];
+      XLSX.utils.book_append_sheet(wb, ws, 'Fabric Details');
+      XLSX.utils.book_append_sheet(
+        wb,
+        XLSX.utils.json_to_sheet(buildFabricDetailsInstructions()),
+        'Instructions'
+      );
+      XLSX.writeFile(wb, 'fabric_supplier_fabric_details_template.xlsx');
+      toast.success('Fabric Details template downloaded');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to download template');
+    }
+  };
+
+  /**
+   * Exports the current form fabric-detail rows for round-trip editing.
+   */
+  const handleExportDetails = () => {
+    try {
+      if (value.length === 0) {
+        toast.error('No fabric details to export');
+        return;
+      }
+      const wb = XLSX.utils.book_new();
+      const ws = XLSX.utils.json_to_sheet(toFabricDetailsExportRows(value));
+      ws['!cols'] = [{ wch: 26 }, { wch: 18 }, { wch: 28 }, { wch: 16 }, { wch: 16 }];
+      XLSX.utils.book_append_sheet(wb, ws, 'Fabric Details');
+      XLSX.writeFile(wb, `fabric_supplier_fabric_details_${new Date().toISOString().split('T')[0]}.xlsx`);
+      toast.success('Fabric Details exported');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to export fabric details');
+    }
+  };
+
+  /**
+   * Bulk-imports fabric detail rows from Excel into the form (merge by fabric id).
+   */
+  const handleImportDetails = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsImporting(true);
+    const loadingToast = toast.loading('Importing fabric details...');
+    try {
+      const buffer = await file.arrayBuffer();
+      const workbook = XLSX.read(buffer, { type: 'array' });
+      const sheetName =
+        workbook.SheetNames.find((name) => name.toLowerCase().includes('fabric')) ||
+        workbook.SheetNames[0];
+      const worksheet = workbook.Sheets[sheetName];
+      const rawRows = XLSX.utils.sheet_to_json(worksheet) as Record<string, unknown>[];
+      if (rawRows.length === 0) {
+        toast.error('No rows found in the Excel file', { id: loadingToast });
+        return;
+      }
+      const result = parseFabricDetailsImport(rawRows, fabrics, value);
+      onChange(result.details);
+      toast.dismiss(loadingToast);
+      if (result.added + result.updated > 0) {
+        toast.success(
+          `Fabric details: ${result.added} added, ${result.updated} updated` +
+            (result.skipped ? `, ${result.skipped} skipped` : '')
+        );
+      } else {
+        toast.error(
+          result.errors[0]
+            ? `No fabric details imported. ${result.errors[0]}`
+            : 'No fabric details imported'
+        );
+      }
+      if (result.errors.length > 1) {
+        toast.error(result.errors.slice(0, 3).join('\n'));
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to import fabric details', {
+        id: loadingToast,
+      });
+    } finally {
+      setIsImporting(false);
+      if (importInputRef.current) importInputRef.current.value = '';
+    }
+  };
 
   const fabricMap = useMemo(
     () =>
@@ -148,16 +247,53 @@ export function FabricSupplierDetailsSection({ value, onChange }: FabricSupplier
 
   return (
     <div className="col-span-1 md:col-span-2 space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h3 className="text-sm font-semibold text-gray-700">Fabric Details</h3>
-        <button
-          type="button"
-          className="ti-btn ti-btn-primary flex items-center gap-1 whitespace-nowrap px-4 py-2"
-          onClick={addFabricDetail}
-          disabled={isLoadingFabrics || fabrics.length === 0}
-        >
-          <i className="ri-add-line" /> Add Fabric Detail
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            ref={importInputRef}
+            type="file"
+            accept=".xlsx,.xls"
+            className="hidden"
+            aria-label="Import fabric details Excel"
+            onChange={handleImportDetails}
+          />
+          <button
+            type="button"
+            className="ui-btn ui-btn-secondary"
+            onClick={handleDownloadTemplate}
+            disabled={isImporting}
+            aria-label="Download fabric details template"
+          >
+            Template
+          </button>
+          <button
+            type="button"
+            className="ui-btn ui-btn-success"
+            onClick={() => importInputRef.current?.click()}
+            disabled={isLoadingFabrics || fabrics.length === 0 || isImporting}
+            aria-label="Import fabric details"
+          >
+            {isImporting ? 'Importing…' : 'Import'}
+          </button>
+          <button
+            type="button"
+            className="ui-btn ui-btn-primary"
+            onClick={handleExportDetails}
+            disabled={value.length === 0 || isImporting}
+            aria-label="Export fabric details"
+          >
+            Export
+          </button>
+          <button
+            type="button"
+            className="ti-btn ti-btn-primary flex items-center gap-1 whitespace-nowrap px-4 py-2"
+            onClick={addFabricDetail}
+            disabled={isLoadingFabrics || fabrics.length === 0 || isImporting}
+          >
+            <i className="ri-add-line" /> Add Fabric Detail
+          </button>
+        </div>
       </div>
 
       {isLoadingFabrics && (

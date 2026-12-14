@@ -638,17 +638,9 @@ const EditProductPage = () => {
         alert('Please fill in all required fields');
         return;
       }
-      if (!formData.vendorCode || formData.vendorCode.trim() === '') {
-        alert('Please fill in all required fields');
-        return;
-      }
     } else {
       if (!formData.name || formData.name.trim() === '' || !formData.category ||
           (!formData.factoryCode || formData.factoryCode.trim() === '')) {
-        alert('Please fill in all required fields.');
-        return;
-      }
-      if (!formData.vendorCode || formData.vendorCode.trim() === '') {
         alert('Please fill in all required fields.');
         return;
       }
@@ -1042,14 +1034,15 @@ const EditProductPage = () => {
                               </div>
                             </div>
                             <div>
-                              <label className="form-label required">Vendor Code</label>
+                              <label className="form-label" htmlFor="vendorCode">Vendor Code</label>
                               <input
+                                id="vendorCode"
                                 type="text"
                                 name="vendorCode"
                                 className="form-control"
+                                aria-label="Vendor code"
                                 value={formData.vendorCode}
                                 onChange={handleInputChange}
-                                required
                               />
                             </div>
                             <div>
@@ -1232,14 +1225,15 @@ const EditProductPage = () => {
                               </div>
                             </div>
                             <div>
-                              <label className="form-label required">Vendor Code</label>
+                              <label className="form-label" htmlFor="vendorCode">Vendor Code</label>
                               <input
+                                id="vendorCode"
                                 type="text"
                                 name="vendorCode"
                                 className="form-control"
+                                aria-label="Vendor code"
                                 value={formData.vendorCode}
                                 onChange={handleInputChange}
-                                required
                               />
                             </div>
                             <div>

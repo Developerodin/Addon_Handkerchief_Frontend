@@ -13,73 +13,23 @@ import {
   createFabricSupplier,
   deleteFabricSupplier,
   listFabricSuppliers,
-  parseTearWeightKg,
   updateFabricSupplier,
 } from '@/shared/services/fabricSupplierService';
-
-interface ExcelRow {
-  'ID'?: string;
-  'Name'?: string;
-  'Contact Person'?: string;
-  'Contact Number'?: string;
-  'Email'?: string;
-  'Address'?: string;
-  'City'?: string;
-  'State'?: string;
-  'Pincode'?: string;
-  'Country'?: string;
-  'GSTIN'?: string;
-  'Payment Terms'?: string;
-  'Fabric Mill'?: string;
-  'Tear Weight (kg)'?: string | number;
-  'Bank Name'?: string;
-  'Account Holder'?: string;
-  'Account Number'?: string;
-  'IFSC'?: string;
-  'Status'?: string;
-}
+import {
+  buildFabricSupplierInstructions,
+  buildFabricSupplierTemplateRows,
+  excelStr,
+  normalizeExcelRows,
+  parseImportedTearWeight,
+  toFabricSupplierExportRow,
+} from './fabricSupplierExcel';
 
 const excelColWidths = [
   { wch: 24 }, { wch: 22 }, { wch: 18 }, { wch: 14 },
   { wch: 22 }, { wch: 28 }, { wch: 14 }, { wch: 14 }, { wch: 10 },
-  { wch: 12 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 12 }, { wch: 18 },
-  { wch: 18 }, { wch: 16 }, { wch: 12 }, { wch: 10 },
+  { wch: 12 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 14 },
+  { wch: 18 }, { wch: 18 }, { wch: 16 }, { wch: 12 }, { wch: 10 },
 ];
-
-/**
- * Reads a tear weight from an import cell. Blank is null. Bad values throw.
- * @param value - Cell value such as 0.5, "1", or "1 kg"
- * @returns Kilograms, or null when the cell is empty
- */
-function parseImportedTearWeight(value: string | number | undefined): number | null {
-  if (value == null || value === '') return null;
-  const cleaned = String(value).replace(/kg/gi, '').trim();
-  const weight = parseTearWeightKg(cleaned);
-  if (weight === false) throw new Error('Invalid tear weight');
-  return weight;
-}
-
-const toExportRow = (supplier: FabricSupplier) => ({
-  'ID': supplier.id,
-  'Name': supplier.name,
-  'Contact Person': supplier.contactPerson,
-  'Contact Number': supplier.contactNumber || '',
-  'Email': supplier.email || '',
-  'Address': supplier.address,
-  'City': supplier.city || '',
-  'State': supplier.state || '',
-  'Pincode': supplier.pincode || '',
-  'Country': supplier.country || 'India',
-  'GSTIN': supplier.gstin || '',
-  'Payment Terms': supplier.paymentTerms || '',
-  'Fabric Mill': supplier.fabricMill || '',
-  'Tear Weight (kg)': supplier.tearWeight == null ? '' : supplier.tearWeight,
-  'Bank Name': supplier.bankDetails?.bankName || '',
-  'Account Holder': supplier.bankDetails?.accountHolder || '',
-  'Account Number': supplier.bankDetails?.accountNumber || '',
-  'IFSC': supplier.bankDetails?.ifsc || '',
-  'Status': supplier.status,
-});
 
 const dataColumns: UiTableColumn<FabricSupplier>[] = [
   { key: 'name', label: 'Name', render: (row) => <span className="font-bold text-gray-900">{row.name}</span> },
@@ -92,6 +42,29 @@ const dataColumns: UiTableColumn<FabricSupplier>[] = [
     render: (row) => (row.tearWeight == null ? '—' : `${row.tearWeight} kg`),
   },
 ];
+
+/**
+ * Flattens supplier fabric-detail rows for the Export workbook's second sheet.
+ */
+function toFabricDetailsExportSheet(suppliers: FabricSupplier[]): Record<string, string>[] {
+  const rows: Record<string, string>[] = [];
+  suppliers.forEach((supplier) => {
+    (supplier.fabricDetails || []).forEach((detail) => {
+      rows.push({
+        'Supplier ID': supplier.id,
+        'Supplier Name': supplier.name,
+        'Fabric Catalog ID': detail.fabricCatalogId || '',
+        'Fabric Sort No.': detail.fabricSortNo || '',
+        'Fabric Name': detail.fabricName || '',
+        'Mill Old': detail.millOldFabricSortNo || '',
+        'Mill New': detail.millNewFabricSortNo || '',
+        Type: detail.fabricTypeName || '',
+        Color: detail.colourName || '',
+      });
+    });
+  });
+  return rows;
+}
 
 export default function FabricSuppliersPage() {
   const { canCreate, canUpdate, canDelete, canImport, guardDelete } = useCatalogCrud('fabric-suppliers');
@@ -143,50 +116,15 @@ export default function FabricSuppliersPage() {
 
   const handleExportTemplate = () => {
     try {
-      const sampleData = [
-        {
-          'Name': 'Surat Weave Mills',
-          'Contact Person': 'Ravi Patel',
-          'Contact Number': '9876543210',
-          'Email': 'ravi@suratweave.com',
-          'Address': '12 Textile Market, Ring Road',
-          'City': 'Surat',
-          'State': 'Gujarat',
-          'Pincode': '395002',
-          'Country': 'India',
-          'GSTIN': '24AABCU9603R1ZM',
-          'Payment Terms': 'Net 30',
-          'Fabric Mill': 'Surat Weave Mills',
-          'Bank Name': 'HDFC Bank',
-          'Account Holder': 'Surat Weave Mills',
-          'Account Number': '50100123456789',
-          'IFSC': 'HDFC0001234',
-          'Status': 'active',
-        },
-        {
-          'Name': 'Coimbatore Soft Cloth',
-          'Contact Person': 'Meena Krishnan',
-          'Contact Number': '9123456780',
-          'Email': 'meena@cscotton.in',
-          'Address': '45 Avinashi Road',
-          'City': 'Coimbatore',
-          'State': 'Tamil Nadu',
-          'Pincode': '641018',
-          'Country': 'India',
-          'GSTIN': '33AABCU9603R1ZN',
-          'Payment Terms': 'Advance 50%',
-          'Fabric Mill': 'Coimbatore Soft Cloth',
-          'Bank Name': 'SBI',
-          'Account Holder': 'Coimbatore Soft Cloth',
-          'Account Number': '30123456789',
-          'IFSC': 'SBIN0005678',
-          'Status': 'active',
-        },
-      ];
-      const ws = XLSX.utils.json_to_sheet(sampleData);
-      ws['!cols'] = excelColWidths;
       const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'Fabric Supplier Template');
+      const ws = XLSX.utils.json_to_sheet(buildFabricSupplierTemplateRows());
+      ws['!cols'] = excelColWidths;
+      XLSX.utils.book_append_sheet(wb, ws, 'Fabric Suppliers');
+      XLSX.utils.book_append_sheet(
+        wb,
+        XLSX.utils.json_to_sheet(buildFabricSupplierInstructions()),
+        'Instructions'
+      );
       XLSX.writeFile(wb, 'fabric_supplier_import_template.xlsx');
       toast.success('Template downloaded successfully');
     } catch (err) {
@@ -198,11 +136,21 @@ export default function FabricSuppliersPage() {
   const handleExport = async () => {
     try {
       const data = await listFabricSuppliers({ page: 1, limit: 100000 });
-      const exportData = data.results.map(toExportRow);
-      const ws = XLSX.utils.json_to_sheet(exportData);
-      ws['!cols'] = excelColWidths;
       const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'Fabric Suppliers');
+      const suppliersWs = XLSX.utils.json_to_sheet(data.results.map(toFabricSupplierExportRow));
+      suppliersWs['!cols'] = excelColWidths;
+      XLSX.utils.book_append_sheet(wb, suppliersWs, 'Fabric Suppliers');
+
+      const detailsRows = toFabricDetailsExportSheet(data.results);
+      if (detailsRows.length > 0) {
+        const detailsWs = XLSX.utils.json_to_sheet(detailsRows);
+        detailsWs['!cols'] = [
+          { wch: 24 }, { wch: 22 }, { wch: 26 }, { wch: 16 }, { wch: 28 },
+          { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 14 },
+        ];
+        XLSX.utils.book_append_sheet(wb, detailsWs, 'Fabric Details');
+      }
+
       XLSX.writeFile(wb, `fabric_suppliers_${new Date().toISOString().split('T')[0]}.xlsx`);
       toast.success('Fabric suppliers exported successfully');
     } catch (err) {
@@ -221,10 +169,26 @@ export default function FabricSuppliersPage() {
       reader.onload = async (ev) => {
         try {
           const workbook = XLSX.read(ev.target?.result, { type: 'array' });
-          const worksheet = workbook.Sheets[workbook.SheetNames[0]];
-          const jsonData = XLSX.utils.sheet_to_json(worksheet) as ExcelRow[];
+          const sheetName =
+            workbook.SheetNames.find((name) => {
+              const lower = name.toLowerCase();
+              return lower.includes('supplier') && !lower.includes('detail');
+            }) ||
+            workbook.SheetNames.find((name) => !name.toLowerCase().includes('instruction')) ||
+            workbook.SheetNames[0];
+          const worksheet = workbook.Sheets[sheetName];
+          const jsonData = normalizeExcelRows(
+            XLSX.utils.sheet_to_json(worksheet) as Record<string, unknown>[]
+          );
+          if (jsonData.length === 0) {
+            list.setImportProgress(null);
+            toast.error('No rows found in the Excel file', { id: loadingToast });
+            return;
+          }
+
           let successCount = 0;
           let errorCount = 0;
+          let firstError = '';
 
           const allData = await listFabricSuppliers({ page: 1, limit: 100000 });
           const allSuppliers = allData.results;
@@ -232,37 +196,38 @@ export default function FabricSuppliersPage() {
           for (let i = 0; i < jsonData.length; i++) {
             const row = jsonData[i];
             try {
-              const name = (row['Name'] || '').toString().trim();
-              const contactPerson = (row['Contact Person'] || '').toString().trim();
-              const address = (row['Address'] || '').toString().trim();
-              if (!name || !contactPerson || !address) throw new Error('Missing required fields');
+              const name = excelStr(row, 'Name');
+              const contactPerson = excelStr(row, 'Contact Person');
+              const address = excelStr(row, 'Address');
+              if (!name || !contactPerson || !address) {
+                throw new Error('Name, Contact Person, and Address are required');
+              }
 
+              const statusRaw = excelStr(row, 'Status').toLowerCase();
               const payload = {
                 name,
                 contactPerson,
-                contactNumber: (row['Contact Number'] || '').toString().trim(),
-                email: (row['Email'] || '').toString().trim(),
+                contactNumber: excelStr(row, 'Contact Number'),
+                email: excelStr(row, 'Email'),
                 address,
-                city: (row['City'] || '').toString().trim(),
-                state: (row['State'] || '').toString().trim(),
-                pincode: (row['Pincode'] || '').toString().trim(),
-                country: (row['Country'] || 'India').toString().trim() || 'India',
-                gstin: (row['GSTIN'] || '').toString().trim(),
-                paymentTerms: (row['Payment Terms'] || '').toString().trim(),
-                fabricMill: (row['Fabric Mill'] || '').toString().trim(),
-                tearWeight: parseImportedTearWeight(row['Tear Weight (kg)']),
+                city: excelStr(row, 'City'),
+                state: excelStr(row, 'State'),
+                pincode: excelStr(row, 'Pincode'),
+                country: excelStr(row, 'Country') || 'India',
+                gstin: excelStr(row, 'GSTIN'),
+                paymentTerms: excelStr(row, 'Payment Terms'),
+                fabricMill: excelStr(row, 'Fabric Mill'),
+                tearWeight: parseImportedTearWeight(row['Tear Weight (kg)'] ?? row['Tear Weight']),
                 bankDetails: {
-                  bankName: (row['Bank Name'] || '').toString().trim(),
-                  accountHolder: (row['Account Holder'] || '').toString().trim(),
-                  accountNumber: (row['Account Number'] || '').toString().trim(),
-                  ifsc: (row['IFSC'] || '').toString().trim(),
+                  bankName: excelStr(row, 'Bank Name'),
+                  accountHolder: excelStr(row, 'Account Holder'),
+                  accountNumber: excelStr(row, 'Account Number'),
+                  ifsc: excelStr(row, 'IFSC'),
                 },
-                status: (row['Status']?.toString()?.toLowerCase() === 'active' ? 'active' : 'inactive') as
-                  | 'active'
-                  | 'inactive',
+                status: (statusRaw === 'inactive' ? 'inactive' : 'active') as 'active' | 'inactive',
               };
 
-              let supplierId = row['ID']?.toString().trim();
+              let supplierId = excelStr(row, 'ID');
               if (!supplierId) {
                 const found = allSuppliers.find(
                   (s) => s.name.trim().toLowerCase() === name.toLowerCase()
@@ -272,9 +237,12 @@ export default function FabricSuppliersPage() {
 
               if (supplierId) await updateFabricSupplier(supplierId, payload);
               else await createFabricSupplier(payload);
-              successCount++;
-            } catch {
-              errorCount++;
+              successCount += 1;
+            } catch (err) {
+              errorCount += 1;
+              if (!firstError) {
+                firstError = err instanceof Error ? err.message : 'Import failed';
+              }
             }
             list.setImportProgress(Math.round(((i + 1) / jsonData.length) * 100));
           }
@@ -283,7 +251,13 @@ export default function FabricSuppliersPage() {
           list.setImportProgress(null);
           toast.dismiss(loadingToast);
           if (successCount > 0) toast.success(`Successfully imported/updated ${successCount} fabric suppliers`);
-          if (errorCount > 0) toast.error(`Failed to import/update ${errorCount} fabric suppliers`);
+          if (errorCount > 0) {
+            toast.error(
+              firstError
+                ? `Failed to import/update ${errorCount} fabric suppliers. ${firstError}`
+                : `Failed to import/update ${errorCount} fabric suppliers`
+            );
+          }
           list.refresh();
         } catch {
           list.setImportProgress(null);
@@ -322,11 +296,11 @@ export default function FabricSuppliersPage() {
         }}
         helpContent={catalogHelpBlock(
           'Fabric Suppliers Management',
-          'Manage handkerchief fabric suppliers — contact details, GST, payment terms, lead times, and bank information.',
+          'Manage handkerchief fabric suppliers — contact, GST, payment terms, tear weight, bank info. Link fabrics + Mill Old/New on Add/Edit via Fabric Details (bulk Template/Import there).',
           [
-            'Search, paginate, and export suppliers',
-            'Import via Excel (upsert by ID or name)',
-            'Add, edit, or delete suppliers',
+            'Search, paginate, and export suppliers (Fabric Details sheet included on Export)',
+            'Import supplier header via Excel (upsert by ID or name). Required: Name, Contact Person, Address',
+            'On Add/Edit: use Fabric Details Template/Import to bulk-link fabrics and mill codes',
           ]
         )}
         canImport={canImport}
