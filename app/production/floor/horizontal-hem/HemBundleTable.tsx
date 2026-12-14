@@ -103,6 +103,9 @@ export function HemBundleTable({
           codeLabel="Bundle"
           showNextStep
           hemHref="/production/floor/inline-check"
+          nextStepLabel="Inline checking"
+          nextWhenReady
+          stillAtProcess="horizontal-hem"
         />
       )}
     />

@@ -111,7 +111,7 @@ export default function SinglePiecePage() {
               id="spScan"
               label="Piece barcode"
               placeholder="Scan piece"
-              hint="Scan a piece that vertical hemming put on a rack, or click a row. Open stays off until there is a code."
+              hint="Scan one piece (or click a row). Only that piece goes on the table — others stay on the rack for another table."
               value={scan}
               onChange={(value) => {
                 setScan(value);

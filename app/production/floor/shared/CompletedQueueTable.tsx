@@ -19,6 +19,8 @@ export interface CompletedRow {
   readyForHorizontalHem?: boolean;
   blockers?: string[];
   movedOn?: boolean;
+  /** Current bundle process from PieceBundle (when completed payload includes it). */
+  process?: string;
   transferQty?: number;
   /** Qty frozen when the floor log was written (backend snapshot). */
   qtyAtEvent?: number;
@@ -71,6 +73,41 @@ function formatWhen(value?: string) {
 }
 
 /**
+ * Renders the Next column: left step, ready link, or blockers.
+ */
+function NextStepCell({
+  row,
+  href,
+  label,
+  nextWhenReady,
+  stillAtProcess,
+}: {
+  row: CompletedRow;
+  href: string;
+  label: string;
+  nextWhenReady: boolean;
+  stillAtProcess?: string;
+}) {
+  const leftStep =
+    Boolean(row.movedOn) || Boolean(stillAtProcess && row.process && row.process !== stillAtProcess);
+  if (leftStep) {
+    return <span className="text-gray-600">Left this step</span>;
+  }
+  if (row.readyForHorizontalHem || nextWhenReady) {
+    return (
+      <Link href={href} className="font-semibold text-emerald-700 underline">
+        {label}
+      </Link>
+    );
+  }
+  return (
+    <span className="text-amber-800">
+      {(row.blockers && row.blockers.length ? row.blockers : ['Fix single piece steps']).join(' · ')}
+    </span>
+  );
+}
+
+/**
  * Work finished on this floor and sent to the next step (from order log).
  */
 export function CompletedQueueTable({
@@ -90,6 +127,9 @@ export function CompletedQueueTable({
   showArrival = false,
   showAdded = false,
   hemHref = '/production/floor/horizontal-hem',
+  nextStepLabel = 'Horizontal hemming',
+  nextWhenReady = false,
+  stillAtProcess,
 }: {
   rows: CompletedRow[];
   codeLabel?: string;
@@ -107,6 +147,9 @@ export function CompletedQueueTable({
   showArrival?: boolean;
   showAdded?: boolean;
   hemHref?: string;
+  nextStepLabel?: string;
+  nextWhenReady?: boolean;
+  stillAtProcess?: string;
 }) {
   const code = getCode || ((row) => row.barcode || row.rollBarcode || '—');
   /** Post–Final QC floors: qty column = pieces sent on (transferQty), not labeled "Good". */
@@ -178,15 +221,13 @@ export function CompletedQueueTable({
               <td className={cellClass}>{formatWhen(row.completedAt)}</td>
               {showNextStep ? (
                 <td className={`${cellClass} text-[11px]`}>
-                  {row.movedOn ? (
-                    <span className="text-gray-600">Left this step</span>
-                  ) : row.readyForHorizontalHem ? (
-                    <Link href={hemHref} className="font-semibold text-emerald-700 underline">
-                      Horizontal hemming
-                    </Link>
-                  ) : (
-                    <span className="text-amber-800">{(row.blockers || ['Fix single piece steps']).join(' · ')}</span>
-                  )}
+                  <NextStepCell
+                    row={row}
+                    href={hemHref}
+                    label={nextStepLabel}
+                    nextWhenReady={nextWhenReady}
+                    stillAtProcess={stillAtProcess}
+                  />
                 </td>
               ) : null}
             </tr>

@@ -8,7 +8,9 @@ import { floorEquipmentFilter } from '@/shared/constants/productionFloors';
 import { loadFloorMachines } from '../shared/floorCatalogCache';
 import { floorActionClass, racksOnFloor } from '../shared/floorStepUi';
 import { BundleLabel } from './BundleLabel';
-import { projectPourGoodSteps, SINGLE_PIECE_BUNDLE_SIZE } from './bundleProjection';
+import { BundlePreview } from './BundlePreview';
+import { SINGLE_PIECE_BUNDLE_SIZE } from './bundleProjection';
+import { CutStartSection } from './CutStartSection';
 import { BundleRow, CutPieceRow, CutResult } from './types';
 
 const fieldClass =
@@ -18,6 +20,10 @@ type PieceQty = { good: string; m4: string };
 
 const emptyQty = (): PieceQty => ({ good: '', m4: '' });
 
+/**
+ * Parses a non-negative whole count; blank → 0, invalid → NaN.
+ * @param {string} value
+ */
 const parseWhole = (value: string): number => {
   const trimmed = value.trim();
   if (trimmed === '') return 0;
@@ -25,74 +31,12 @@ const parseWhole = (value: string): number => {
   return Number.isInteger(n) && n >= 0 ? n : NaN;
 };
 
-function stepDetail(step: { fromOpen: number; fromCut: number; partial: boolean }): string {
-  if (step.fromOpen > 0 && step.fromCut > 0) {
-    return `${step.fromOpen} already in bundle + ${step.fromCut} from this cut`;
-  }
-  if (step.fromCut > 0) {
-    return `${step.fromCut} from this cut`;
-  }
-  if (step.fromOpen > 0) {
-    return `${step.fromOpen} already in bundle`;
-  }
-  return step.partial ? 'partial, sealed after save' : '';
-}
-
-/**
- * Shows full bundles of 60 and partial sealed bundles; uses real bundle numbers and how much of this cut each row uses.
- */
-function BundlePreview({
-  openStart,
-  openBundleNumber,
-  goodAdd,
-}: {
-  openStart: number;
-  openBundleNumber: number;
-  goodAdd: number;
-}) {
-  if (goodAdd <= 0) return null;
-  const steps = projectPourGoodSteps(openStart, openBundleNumber, goodAdd);
-  if (!steps.length) return null;
-  const fromCutTotal = steps.reduce((sum, row) => sum + row.fromCut, 0);
-  return (
-    <div className="grid gap-2 rounded border border-gray-200 bg-gray-50/80 p-3" aria-live="polite">
-      <p className="text-[11px] font-bold uppercase tracking-wide text-gray-600">Preview</p>
-      {openStart > 0 ? (
-        <p className="text-[10px] text-gray-600">
-          Bundle #{openBundleNumber} already has {openStart} pcs — the next{' '}
-          {Math.min(SINGLE_PIECE_BUNDLE_SIZE - openStart, goodAdd)} of your good qty finish that bundle first.
-        </p>
-      ) : null}
-      {steps.map((step) => (
-        <div
-          key={`${step.bundleNumber}-${step.partial ? 'p' : 'f'}`}
-          className="flex flex-col gap-0.5 rounded border border-purple-100 bg-white px-3 py-2 text-[11px]"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-bold text-gray-900">
-              Bundle #{step.bundleNumber}
-              {step.partial ? ' (partial)' : ''}
-            </span>
-            <span className="font-medium text-purple-800">{step.qty} pcs</span>
-          </div>
-          {stepDetail(step) ? <span className="text-[10px] text-gray-600">{stepDetail(step)}</span> : null}
-        </div>
-      ))}
-      <p className="text-[10px] font-medium text-gray-700">
-        This cut: <strong>{goodAdd}</strong> good pcs → {fromCutTotal} pcs into bundles
-        {openStart > 0 ? ` (incl. ${Math.min(SINGLE_PIECE_BUNDLE_SIZE - openStart, goodAdd)} to finish bundle #${openBundleNumber})` : ''}.
-      </p>
-    </div>
-  );
-}
-
 /**
  * Starts hemmed pieces, records good and M4 counts, closes the hand bundle, and puts the label on a bundles rack.
  */
 export function CutJobDrawer({
   piece,
   placeBundle,
-  active,
   waiting = [],
   openBundles,
   onClose,
@@ -100,7 +44,8 @@ export function CutJobDrawer({
 }: {
   piece: CutPieceRow | null;
   placeBundle: BundleRow | null;
-  active: CutPieceRow[];
+  /** @deprecated Kept for callers; jobs no longer auto-batch by machine. */
+  active?: CutPieceRow[];
   waiting?: CutPieceRow[];
   openBundles: BundleRow[];
   onClose: () => void;
@@ -125,19 +70,10 @@ export function CutJobDrawer({
   useEffect(() => {
     if (!jobKey) return;
     if (piece) {
-      const group =
-        piece.status === 'in-work'
-          ? active.filter(
-              (row) => row.status === 'in-work' && row.orderId === piece.orderId && row.machineBarcode === piece.machineBarcode
-            )
-          : waiting.filter((row) => row.orderId === piece.orderId && row.rackCode === piece.rackCode && row.status !== 'in-work');
-      const next = group.length ? group : [piece];
+      // One piece → one table by default. Do not auto-pull every piece on the same rack/machine.
+      const next = [piece];
       setPieces(next);
-      const seeded: Record<string, PieceQty> = {};
-      next.forEach((row) => {
-        seeded[row.barcode] = { good: '1', m4: '' };
-      });
-      setQtyByPiece(seeded);
+      setQtyByPiece({ [piece.barcode]: { good: '1', m4: '' } });
     } else {
       setPieces([]);
       setQtyByPiece({});
@@ -150,6 +86,54 @@ export function CutJobDrawer({
     setTableBarcode(piece?.status === 'in-work' ? piece.machineBarcode : '');
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reset only when the opened piece or bundle changes
   }, [jobKey]);
+
+  /** Waiting siblings on the same order + rack that are not already in this job. */
+  const rackSiblings = useMemo(() => {
+    if (!piece || piece.status === 'in-work') return [];
+    const selected = new Set(pieces.map((row) => row.barcode));
+    return waiting.filter(
+      (row) =>
+        row.orderId === piece.orderId &&
+        row.rackCode === piece.rackCode &&
+        row.status !== 'in-work' &&
+        !selected.has(row.barcode)
+    );
+  }, [piece, pieces, waiting]);
+
+  /**
+   * Adds one more waiting piece from the same rack into this start job.
+   * @param {CutPieceRow} row
+   */
+  const addPiece = (row: CutPieceRow) => {
+    setPieces((current) => {
+      if (current.some((item) => item.barcode === row.barcode)) return current;
+      return [...current, row];
+    });
+    setQtyByPiece((current) => ({
+      ...current,
+      [row.barcode]: current[row.barcode] || { good: '1', m4: '' },
+    }));
+    setError('');
+  };
+
+  /**
+   * Drops a piece from the start job (keeps at least the opened piece).
+   * @param {string} barcode
+   */
+  const removePiece = (barcode: string) => {
+    if (pieces.length <= 1) return;
+    if (piece && barcode === piece.barcode) {
+      setError('Scan or open a different piece if you want to drop this one.');
+      return;
+    }
+    setPieces((current) => current.filter((row) => row.barcode !== barcode));
+    setQtyByPiece((current) => {
+      const next = { ...current };
+      delete next[barcode];
+      return next;
+    });
+    setError('');
+  };
 
   const orderId = piece?.orderId || placeBundle?.orderId || '';
 
@@ -296,59 +280,21 @@ export function CutJobDrawer({
   return (
     <FactoryDrawer open title="Single piece cutting" subtitle={piece?.orderNumber || placeBundle?.orderNumber || orderId.slice(-6)} onClose={onClose}>
       {phase === 'start' ? (
-        <DrawerSection title="Start">
-          <form
-            className="grid gap-3 p-3"
-            onSubmit={(event) => {
-              event.preventDefault();
-              start().catch(() => undefined);
-            }}
-          >
-            <ul className="grid gap-1">
-              {pieces.map((row) => (
-                <li key={row.barcode} className="font-mono text-[12px] font-bold text-gray-900">
-                  {row.barcode}
-                </li>
-              ))}
-            </ul>
-            <label className="text-[11px] font-bold text-[#495057]" htmlFor="spRack">
-              Current rack
-            </label>
-            <input
-              id="spRack"
-              aria-label="Current rack"
-              className={`${fieldClass} cursor-not-allowed bg-gray-50`}
-              value={rackCode}
-              autoComplete="off"
-              readOnly
-              disabled
-            />
-            <label className="text-[11px] font-bold text-[#495057]" htmlFor="spTable">
-              Table
-            </label>
-            <input
-              id="spTable"
-              aria-label="Table barcode"
-              className={fieldClass}
-              value={tableBarcode}
-              autoComplete="off"
-              placeholder="Scan table"
-              onChange={(event) => setTableBarcode(event.target.value)}
-              required
-            />
-            <select aria-label="Table" className={fieldClass} value={tableBarcode} onChange={(event) => setTableBarcode(event.target.value)}>
-              <option value="">Select table</option>
-              {machines.map((machine) => (
-                <option key={machine.id} value={machine.barcode || ''}>
-                  {machine.name} · {machine.barcode}
-                </option>
-              ))}
-            </select>
-            <button type="submit" className={floorActionClass} disabled={loading || !tableBarcode.trim()} title={tableBarcode.trim() ? 'Start the count' : 'Pick or scan a table first'}>
-              Start {pieces.length > 1 ? `${pieces.length} pieces` : ''}
-            </button>
-          </form>
-        </DrawerSection>
+        <CutStartSection
+          pieces={pieces}
+          openedBarcode={piece?.barcode}
+          rackSiblings={rackSiblings}
+          rackCode={rackCode}
+          tableBarcode={tableBarcode}
+          machines={machines}
+          loading={loading}
+          onTableChange={setTableBarcode}
+          onAddPiece={addPiece}
+          onRemovePiece={removePiece}
+          onStart={() => {
+            start().catch(() => undefined);
+          }}
+        />
       ) : null}
       {phase === 'count' ? (
         <DrawerSection title="Count">
