@@ -2,19 +2,24 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { FactoryDrawer, DrawerSection } from '@/shared/components/factory/FactoryDrawer';
+import {
+  DrawerJobItem,
+  DrawerNote,
+  DrawerPickField,
+  DrawerPrimaryButton,
+  DrawerSecondaryButton,
+  DrawerTextField,
+} from '@/shared/components/factory/DrawerFields';
 import { factoryRequest } from '@/shared/services/factoryApi';
 import { listProductionRacks, Machine, ProductionRack } from '@/shared/services/phase3CatalogService';
 import { floorEquipmentFilter } from '@/shared/constants/productionFloors';
 import { loadFloorMachines } from '../shared/floorCatalogCache';
-import { floorActionClass, racksOnFloor } from '../shared/floorStepUi';
+import { racksOnFloor } from '../shared/floorStepUi';
 import { BundleLabel } from './BundleLabel';
 import { BundlePreview } from './BundlePreview';
 import { SINGLE_PIECE_BUNDLE_SIZE } from './bundleProjection';
 import { CutStartSection } from './CutStartSection';
 import { BundleRow, CutPieceRow, CutResult } from './types';
-
-const fieldClass =
-  'w-full rounded border border-gray-200 px-3 py-1.5 text-[11px] font-medium text-[#495057] focus:border-purple-300 focus:ring-0';
 
 type PieceQty = { good: string; m4: string };
 
@@ -299,130 +304,109 @@ export function CutJobDrawer({
       {phase === 'count' ? (
         <DrawerSection title="Count">
           <form
-            className="grid gap-3 p-3"
+            className="grid gap-4"
             onSubmit={(event) => {
               event.preventDefault();
               cut().catch(() => undefined);
             }}
           >
             {openStart > 0 ? (
-              <p className="text-[11px] text-gray-600">
+              <DrawerNote>
                 Open bundle #{openBundle?.number || '—'} already has <strong>{openStart}</strong> good pcs (counted toward the next full 60).
-              </p>
+              </DrawerNote>
             ) : null}
-            <p className="text-[12px] text-gray-600">Each piece is one panel. Good is usually 1. M4 is a short piece. Leave M4 blank when there is none. The preview below is the total, not one bundle per piece.</p>
+            <DrawerNote>Each piece is one panel. Good is usually 1. M4 is a short piece. Leave M4 blank when there is none. The preview below is the total, not one bundle per piece.</DrawerNote>
             {pieces.map((row) => {
               const qty = qtyByPiece[row.barcode] || emptyQty();
               return (
-                <div key={row.barcode} className="grid gap-2 rounded border border-gray-100 p-2">
-                  <p className="font-mono text-[12px] font-bold text-gray-900">
-                    {row.barcode}
-                    {row.rollBarcode ? <span className="ml-2 font-sans font-medium text-gray-500">roll {row.rollBarcode}</span> : null}
-                  </p>
-                  <label className="text-[11px] font-bold text-[#495057]" htmlFor={`good-${row.barcode}`}>
-                    Good handkerchiefs
-                  </label>
-                  <input
+                <div key={row.barcode} className="grid gap-3 rounded-xl border border-[#e5e5ea] p-3">
+                  <DrawerJobItem
+                    icon="ri-shirt-line"
+                    code={row.barcode}
+                    meta={row.rollBarcode ? [`roll ${row.rollBarcode}`] : []}
+                  />
+                  <DrawerTextField
                     id={`good-${row.barcode}`}
-                    aria-label={`Good handkerchiefs ${row.barcode}`}
-                    className={fieldClass}
+                    label="Good handkerchiefs"
                     inputMode="numeric"
                     value={qty.good}
-                    onChange={(event) => setPieceQty(row.barcode, 'good', event.target.value)}
+                    onChange={(value) => setPieceQty(row.barcode, 'good', value)}
                     placeholder="1"
                   />
-                  <label className="text-[11px] font-bold text-[#495057]" htmlFor={`m4-${row.barcode}`}>
-                    M4 qty
-                  </label>
-                  <input
+                  <DrawerTextField
                     id={`m4-${row.barcode}`}
-                    aria-label={`M4 qty ${row.barcode}`}
-                    className={fieldClass}
+                    label="M4 qty"
                     inputMode="numeric"
                     value={qty.m4}
-                    onChange={(event) => setPieceQty(row.barcode, 'm4', event.target.value)}
+                    onChange={(value) => setPieceQty(row.barcode, 'm4', value)}
                     placeholder="0"
                   />
                 </div>
               );
             })}
             <BundlePreview openStart={openStart} openBundleNumber={nextBundleNumber} goodAdd={totalGood} />
-            <button type="submit" className="rounded bg-purple-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm hover:bg-purple-700 disabled:opacity-60" disabled={loading}>
+            <DrawerPrimaryButton icon="ri-save-line" disabled={loading}>
               Save cut
-            </button>
+            </DrawerPrimaryButton>
           </form>
         </DrawerSection>
       ) : null}
       {phase === 'done' ? (
         <DrawerSection title="Bundles">
-          <div className="grid gap-3 p-3">
+          <div className="grid gap-4">
             {printableBundles.length ? (
               <div className="grid gap-3">
                 {printableBundles.map((bundle) => (
-                  <div key={bundle.id} className="grid gap-2 rounded border border-gray-200 p-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-mono text-[12px] font-bold text-purple-700">{bundle.barcode}</span>
-                      <span className="text-[11px] text-gray-700">
-                        {bundle.qty === SINGLE_PIECE_BUNDLE_SIZE ? '60 pcs' : `${bundle.qty} pcs`}
-                        {(bundle.m4Qty || 0) > 0 ? ` · M4 ${bundle.m4Qty}` : ''}
-                      </span>
-                    </div>
+                  <div key={bundle.id} className="grid gap-3 rounded-xl border border-[#e5e5ea] p-3">
+                    <DrawerJobItem
+                      code={bundle.barcode}
+                      meta={[
+                        bundle.qty === SINGLE_PIECE_BUNDLE_SIZE ? '60 pcs' : `${bundle.qty} pcs`,
+                        ...((bundle.m4Qty || 0) > 0 ? [`M4 ${bundle.m4Qty}`] : []),
+                      ]}
+                    />
                     <BundleLabel bundle={bundle} printing={printId === bundle.id} />
-                    <button
-                      type="button"
-                      className="rounded border border-gray-200 bg-white px-3 py-1.5 text-[11px] font-bold text-[#495057] hover:bg-gray-50"
-                      onClick={() => printLabel(bundle.id)}
-                    >
-                      Print label
-                    </button>
+                    <DrawerSecondaryButton onClick={() => printLabel(bundle.id)}>Print label</DrawerSecondaryButton>
                   </div>
                 ))}
               </div>
             ) : (
-              <p className="text-[11px] text-gray-500">No closed bundles yet. Save a cut with enough good qty to close a bundle of 60.</p>
+              <DrawerNote>No closed bundles yet. Save a cut with enough good qty to close a bundle of 60.</DrawerNote>
             )}
             <form
-              className="grid gap-2 border-t border-gray-100 pt-3"
+              className="grid gap-4 border-t border-[#f2f2f7] pt-4"
               onSubmit={(event) => {
                 event.preventDefault();
                 place().catch(() => undefined);
               }}
             >
-              <p className="text-[12px] text-gray-600">Next floor is Floor checks. Use a floor-checks rack.</p>
-              <label className="text-[11px] font-bold text-[#495057]" htmlFor="spDest">
-                Floor checks rack
-              </label>
-              <input
+              <DrawerNote>Next floor is Floor checks. Use a floor-checks rack.</DrawerNote>
+              <DrawerPickField
                 id="spDest"
-                aria-label="Bundles rack"
-                className={fieldClass}
+                label="Floor checks rack"
                 value={destRack}
-                autoComplete="off"
-                onChange={(event) => setDestRack(event.target.value)}
-                required
+                onChange={setDestRack}
+                searchPlaceholder="Search rack"
+                pickPlaceholder="Pick a rack"
+                options={bundleRacks.map((rack) => ({
+                  id: rack.id,
+                  value: rack.code,
+                  label: `${rack.name} · ${rack.code}`,
+                }))}
               />
-              <select aria-label="Bundles rack list" className={fieldClass} value={destRack} onChange={(event) => setDestRack(event.target.value)}>
-                <option value="">Select rack</option>
-                {bundleRacks.map((rack) => (
-                  <option key={rack.id} value={rack.code}>
-                    {rack.name} · {rack.code}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="submit"
-                className={floorActionClass}
+              <DrawerPrimaryButton
+                icon="ri-inbox-archive-line"
                 disabled={loading || !printableBundles.length || !destRack.trim()}
                 title={destRack.trim() ? 'Put the bundle on this rack' : 'Pick or scan a floor checks rack first'}
               >
                 Put on rack
-              </button>
+              </DrawerPrimaryButton>
             </form>
           </div>
         </DrawerSection>
       ) : null}
       {error ? (
-        <p className="px-3 pb-3 text-[12px] text-red-600" role="alert">
+        <p className="text-sm text-red-600" role="alert">
           {error}
         </p>
       ) : null}

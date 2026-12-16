@@ -3,12 +3,13 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { FactoryDrawer, DrawerSection } from '@/shared/components/factory/FactoryDrawer';
+import { DrawerJobItem, DrawerNote, DrawerPrimaryButton, DrawerReadField } from '@/shared/components/factory/DrawerFields';
 import { factoryRequest } from '@/shared/services/factoryApi';
 import { listProductionRacks, Machine, ProductionRack } from '@/shared/services/phase3CatalogService';
 import { floorEquipmentFilter } from '@/shared/constants/productionFloors';
 import { loadFloorMachines } from '../shared/floorCatalogCache';
 import { FloorActionModal, FloorDialog } from '../shared/FloorActionModal';
-import { floorActionClass, NextFloor, PickOrScan, rackDisplay, racksOnFloor } from '../shared/floorStepUi';
+import { NextFloor, PickOrScan, rackDisplay, racksOnFloor } from '../shared/floorStepUi';
 import { HemPiece } from './types';
 
 const EMPTY_THREAD = { lines: [], perPiece: 0 };
@@ -178,37 +179,31 @@ export function HemJobDrawer({
     <>
     <FactoryDrawer open title="Vertical hemming" subtitle={piece.orderNumber || piece.orderId.slice(-6)} onClose={requestClose}>
       <DrawerSection title="Pieces">
-        <ul className="grid gap-2 p-3">
+        <ul className="grid gap-3">
           {pieces.map((row) => (
-            <li key={row.barcode} className="text-[12px] text-gray-900">
-              <span className="font-mono font-bold">{row.barcode}</span>
-              <span className="text-gray-600"> · roll {row.rollBarcode || '—'} · {row.orderNumber || row.orderId.slice(-6)}</span>
+            <li key={row.barcode}>
+              <DrawerJobItem
+                icon="ri-shirt-line"
+                code={row.barcode}
+                meta={[`roll ${row.rollBarcode || '—'}`, row.orderNumber || row.orderId.slice(-6)]}
+              />
             </li>
           ))}
         </ul>
       </DrawerSection>
-      <p className="px-3 text-[12px] text-gray-600">This floor works one piece at a time. Open the next barcode when this one is back on a rack.</p>
+      <div className="mb-4">
+        <DrawerNote>This floor works one piece at a time. Open the next barcode when this one is back on a rack.</DrawerNote>
+      </div>
       {step === 'start' ? (
         <DrawerSection title="Start">
           <form
-            className="grid gap-3 p-3"
+            className="grid gap-4"
             onSubmit={(event) => {
               event.preventDefault();
               askStart();
             }}
           >
-            <label className="text-[11px] font-bold text-[#495057]" htmlFor="hemRack">
-              Current rack
-            </label>
-            <input
-              id="hemRack"
-              aria-label="Current rack"
-              className="w-full cursor-not-allowed rounded border border-gray-200 bg-gray-50 px-3 py-1.5 text-[11px] font-medium text-[#495057]"
-              value={rackCode}
-              autoComplete="off"
-              readOnly
-              disabled
-            />
+            <DrawerReadField id="hemRack" label="Current rack" value={rackCode} />
             <PickOrScan
               id="hemMachine"
               label="Machine"
@@ -217,29 +212,27 @@ export function HemJobDrawer({
               onChange={setMachineBarcode}
               options={machines.map((machine) => ({ id: machine.id, value: machine.barcode || '', label: `${machine.name} · ${machine.barcode}` }))}
             />
-            <button
-              type="submit"
-              className={floorActionClass}
+            <DrawerPrimaryButton
               disabled={loading || !machineBarcode.trim()}
               title={machineBarcode.trim() ? 'Confirm starting this piece' : 'Pick or scan a machine first'}
             >
               Start this piece
-            </button>
+            </DrawerPrimaryButton>
           </form>
         </DrawerSection>
       ) : null}
       {step === 'away' ? (
         <DrawerSection title="Put away">
           <form
-            className="grid gap-3 p-3"
+            className="grid gap-4"
             onSubmit={(event) => {
               event.preventDefault();
               askPlace();
             }}
           >
-            <p className="text-[12px] text-gray-600">The hem is done. Thread comes from the order. Put this piece on a single-piece rack. Confirm before it moves.</p>
+            <DrawerNote>The hem is done. Thread comes from the order. Put this piece on a single-piece rack. Confirm before it moves.</DrawerNote>
             {thread.lines.length ? (
-              <ul className="grid gap-1 text-[12px] text-gray-700">
+              <ul className="grid gap-1 text-sm text-[#3a3a3c]">
                 {thread.lines.map((line) => (
                   <li key={`${line.name}-${line.perPiece}`}>
                     {line.name} · {line.perPiece} per piece
@@ -247,21 +240,10 @@ export function HemJobDrawer({
                 ))}
               </ul>
             ) : (
-              <p className="text-[12px] text-gray-600">No sewing thread is pinned on this order.</p>
+              <DrawerNote>No sewing thread is pinned on this order.</DrawerNote>
             )}
-            <label className="text-[11px] font-bold text-[#495057]" htmlFor="hemThread">
-              Thread used
-            </label>
-            <input
-              id="hemThread"
-              aria-label="Thread used"
-              type="number"
-              className="w-full cursor-not-allowed rounded border border-gray-200 bg-gray-50 px-3 py-1.5 text-[11px] font-medium text-[#495057]"
-              value={expected}
-              readOnly
-              disabled
-            />
-            <p className="text-[10px] text-gray-500">
+            <DrawerReadField id="hemThread" label="Thread used" value={String(expected)} icon="ri-scissors-cut-line" />
+            <p className="text-xs text-[#8e8e93]">
               {pieces.length} piece{pieces.length === 1 ? '' : 's'} × {thread.perPiece} per piece
             </p>
             <PickOrScan
@@ -271,38 +253,37 @@ export function HemJobDrawer({
               onChange={setDestination}
               options={nextRacks.map((rack) => ({ id: rack.id, value: rack.code, label: rack.name }))}
               empty={
-                <p className="text-[12px] text-gray-600">
+                <p className="text-sm text-[#6e6e73]">
                   No single piece racks yet.{' '}
-                  <Link className="font-bold text-purple-600" href="/catalog/production-racks">
+                  <Link className="font-semibold text-[rgb(var(--primary))]" href="/catalog/production-racks">
                     Add a rack
                   </Link>
                 </p>
               }
             />
-            <button
-              type="submit"
-              className={floorActionClass}
+            <DrawerPrimaryButton
+              icon="ri-inbox-archive-line"
               disabled={loading || !destination.trim()}
               title={destination.trim() ? 'Confirm placing this piece' : 'Pick or scan a single piece rack first'}
             >
               Place this piece
-            </button>
+            </DrawerPrimaryButton>
           </form>
         </DrawerSection>
       ) : null}
       {step === 'done' ? (
         <DrawerSection title="Done">
-          <div className="grid gap-3 p-3">
-            <p className="text-[12px] text-gray-800">This piece is on the single piece rack.</p>
+          <div className="grid gap-4">
+            <DrawerNote>This piece is on the single piece rack.</DrawerNote>
             <NextFloor href="/production/floor/bundle" label="Single piece cutting" />
-            <button type="button" className={floorActionClass} onClick={onClose}>
+            <DrawerPrimaryButton type="button" icon="ri-check-line" onClick={onClose}>
               Close
-            </button>
+            </DrawerPrimaryButton>
           </div>
         </DrawerSection>
       ) : null}
       {error ? (
-        <p className="text-[12px] text-red-600" role="alert">
+        <p className="text-sm text-red-600" role="alert">
           {error}
         </p>
       ) : null}

@@ -3,15 +3,18 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { FactoryDrawer, DrawerSection } from '@/shared/components/factory/FactoryDrawer';
+import {
+  DrawerJobItem,
+  DrawerPickField,
+  DrawerPrimaryButton,
+  DrawerReadField,
+} from '@/shared/components/factory/DrawerFields';
 import { factoryRequest } from '@/shared/services/factoryApi';
 import { Machine, ProductionRack } from '@/shared/services/phase3CatalogService';
 import { floorEquipmentFilter } from '@/shared/constants/productionFloors';
 import { loadFloorMachines, loadFloorStorageRacks } from '../shared/floorCatalogCache';
-import { floorActionClass, racksOnFloor } from '../shared/floorStepUi';
+import { racksOnFloor } from '../shared/floorStepUi';
 import { HemBundle } from './types';
-
-const fieldClass =
-  'w-full rounded border border-gray-200 px-3 py-1.5 text-[11px] font-medium text-[#495057] focus:border-purple-300 focus:ring-0';
 
 /**
  * Starts checked bundles on a machine, records sewing thread, and puts them on a bundles rack.
@@ -126,11 +129,13 @@ export function HemJobDrawer({
   return (
     <FactoryDrawer open title="Horizontal hemming" subtitle={bundle.orderNumber || bundle.orderId.slice(-6)} onClose={onClose}>
       <DrawerSection title="Bundles">
-        <ul className="grid gap-2 p-3">
+        <ul className="grid gap-3">
           {bundles.map((row) => (
-            <li key={row.barcode} className="text-[12px] text-gray-900">
-              <span className="font-mono font-bold">{row.barcode}</span>
-              <span className="text-gray-600"> · {row.qty} pcs · {row.orderNumber || row.orderId.slice(-6)}</span>
+            <li key={row.barcode}>
+              <DrawerJobItem
+                code={row.barcode}
+                meta={[`${row.qty} pcs`, row.orderNumber || row.orderId.slice(-6)]}
+              />
             </li>
           ))}
         </ul>
@@ -138,54 +143,46 @@ export function HemJobDrawer({
       {!onMachine ? (
         <DrawerSection title="Start">
           <form
-            className="grid gap-3 p-3"
+            className="grid gap-4"
             onSubmit={(event) => {
               event.preventDefault();
               start().catch(() => undefined);
             }}
           >
-            <label className="text-[11px] font-bold text-[#495057]" htmlFor="hhRack">
-              Current rack
-            </label>
-            <input
-              id="hhRack"
-              aria-label="Current rack"
-              className={`${fieldClass} cursor-not-allowed bg-gray-50`}
-              value={rackCode}
-              autoComplete="off"
-              readOnly
-              disabled
+            <DrawerReadField id="hhRack" label="Current rack" value={rackCode} />
+            <DrawerPickField
+              id="hhMachine"
+              label="Table"
+              hint="Pick the hemming table. A machine from another floor is not filled in."
+              value={machineBarcode}
+              onChange={setMachineBarcode}
+              searchPlaceholder="Search table"
+              pickPlaceholder="Pick a table"
+              options={machines
+                .filter((machine) => machine.barcode)
+                .map((machine) => ({
+                  id: machine.id,
+                  value: machine.barcode || '',
+                  label: `${machine.name} · ${machine.barcode}`,
+                }))}
             />
-            <label className="text-[11px] font-bold text-[#495057]" htmlFor="hhMachine">
-              Table
-            </label>
-            <p className="text-[11px] text-gray-600">Pick the hemming table. A machine from another floor is not filled in.</p>
-            <input id="hhMachine" aria-label="Table barcode" className={fieldClass} value={machineBarcode} autoComplete="off" placeholder="or scan the table" onChange={(event) => setMachineBarcode(event.target.value)} />
-            <select aria-label="Table" className={fieldClass} value={machines.some((row) => row.barcode === machineBarcode) ? machineBarcode : ''} onChange={(event) => setMachineBarcode(event.target.value)}>
-              <option value="">Pick a table</option>
-              {machines.map((machine) => (
-                <option key={machine.id} value={machine.barcode || ''}>
-                  {machine.name} · {machine.barcode}
-                </option>
-              ))}
-            </select>
-            <button type="submit" className={floorActionClass} disabled={loading || !machineBarcode.trim()} title={machineBarcode.trim() ? 'Start hemming' : 'Pick or scan a table first'}>
-              Start
-            </button>
+            <DrawerPrimaryButton disabled={loading || !machineBarcode.trim()} title={machineBarcode.trim() ? 'Start hemming' : 'Pick or scan a table first'}>
+              {loading ? 'Starting…' : 'Start'}
+            </DrawerPrimaryButton>
           </form>
         </DrawerSection>
       ) : (
         <DrawerSection title="Put away">
           <form
-            className="grid gap-3 p-3"
+            className="grid gap-4"
             onSubmit={(event) => {
               event.preventDefault();
               place().catch(() => undefined);
             }}
           >
-            <p className="text-[12px] text-gray-600">The hem is done. Put the bundle on a thread-cutting rack. Inline checking can log this hem before that.</p>
+            <p className="text-sm leading-5 text-[#6e6e73]">The hem is done. Put the bundle on a thread-cutting rack. Inline checking can log this hem before that.</p>
             {thread.lines.length ? (
-              <ul className="grid gap-1 text-[12px] text-gray-700">
+              <ul className="grid gap-1 text-sm text-[#3a3a3c]">
                 {thread.lines.map((line) => (
                   <li key={`${line.name}-${line.perPiece}`}>
                     {line.name} · {line.perPiece} per piece
@@ -193,51 +190,45 @@ export function HemJobDrawer({
                 ))}
               </ul>
             ) : (
-              <p className="text-[12px] text-gray-600">No sewing thread is pinned on this order.</p>
+              <p className="text-sm text-[#6e6e73]">No sewing thread is pinned on this order.</p>
             )}
-            <label className="text-[11px] font-bold text-[#495057]" htmlFor="hhThread">
-              Thread used
-            </label>
-            <input
-              id="hhThread"
-              aria-label="Thread used"
-              type="number"
-              className={`${fieldClass} cursor-not-allowed bg-gray-50`}
-              value={expected}
-              readOnly
-              disabled
-            />
-            <p className="text-[10px] text-gray-500">
+            <DrawerReadField id="hhThread" label="Thread used" value={String(expected)} icon="ri-scissors-cut-line" />
+            <p className="text-xs text-[#8e8e93]">
               {handkerchiefs} handkerchief{handkerchiefs === 1 ? '' : 's'} × {thread.perPiece} per piece
             </p>
-            {!racks.length ? (
-              <p className="text-[12px] text-gray-600">
-                No bundles racks are in the catalog.{' '}
-                <Link className="font-bold text-purple-600 hover:text-purple-700" href="/catalog/production-racks">
-                  Bundle racks
-                </Link>
-              </p>
-            ) : null}
-            <label className="text-[11px] font-bold text-[#495057]" htmlFor="hhDestination">
-              Thread cutting rack
-            </label>
-            <input id="hhDestination" aria-label="Bundles rack" className={fieldClass} value={destination} autoComplete="off" onChange={(event) => setDestination(event.target.value)} required />
-            <select aria-label="Bundles rack list" className={fieldClass} value={destination} onChange={(event) => setDestination(event.target.value)}>
-              <option value="">Select rack</option>
-              {racks.map((rack) => (
-                <option key={rack.id} value={rack.code}>
-                  {rack.name} · {rack.code}
-                </option>
-              ))}
-            </select>
-            <button type="submit" className={floorActionClass} disabled={loading || !destination.trim()} title={destination.trim() ? 'Put the bundle on this rack' : 'Pick or scan a thread cutting rack first'}>
-              Put on rack
-            </button>
+            <DrawerPickField
+              id="hhDestination"
+              label="Thread cutting rack"
+              value={destination}
+              onChange={setDestination}
+              searchPlaceholder="Search rack"
+              pickPlaceholder="Pick a rack"
+              options={racks.map((rack) => ({
+                id: rack.id,
+                value: rack.code,
+                label: `${rack.name} · ${rack.code}`,
+              }))}
+              empty={
+                <p className="text-sm text-[#6e6e73]">
+                  No bundles racks are in the catalog.{' '}
+                  <Link className="font-semibold text-[rgb(var(--primary))] hover:opacity-80" href="/catalog/production-racks">
+                    Bundle racks
+                  </Link>
+                </p>
+              }
+            />
+            <DrawerPrimaryButton
+              icon="ri-inbox-archive-line"
+              disabled={loading || !destination.trim()}
+              title={destination.trim() ? 'Put the bundle on this rack' : 'Pick or scan a thread cutting rack first'}
+            >
+              {loading ? 'Saving…' : 'Put on rack'}
+            </DrawerPrimaryButton>
           </form>
         </DrawerSection>
       )}
       {error ? (
-        <p className="px-3 pb-3 text-[12px] text-red-600" role="alert">
+        <p className="px-1 pb-3 text-sm text-red-600" role="alert">
           {error}
         </p>
       ) : null}

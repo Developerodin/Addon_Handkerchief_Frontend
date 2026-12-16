@@ -2,12 +2,9 @@
 
 import React from 'react';
 import { DrawerSection } from '@/shared/components/factory/FactoryDrawer';
+import { DrawerJobItem, DrawerNote, DrawerPickField, DrawerPrimaryButton, DrawerReadField } from '@/shared/components/factory/DrawerFields';
 import { Machine } from '@/shared/services/phase3CatalogService';
-import { floorActionClass } from '../shared/floorStepUi';
 import { CutPieceRow } from './types';
-
-const fieldClass =
-  'w-full rounded border border-gray-200 px-3 py-1.5 text-[11px] font-medium text-[#495057] focus:border-purple-300 focus:ring-0';
 
 /**
  * Start phase: put one (or optionally more) pieces onto a single table.
@@ -40,23 +37,21 @@ export function CutStartSection({
   return (
     <DrawerSection title="Start">
       <form
-        className="grid gap-3 p-3"
+        className="grid gap-4"
         onSubmit={(event) => {
           event.preventDefault();
           onStart();
         }}
       >
-        <p className="text-[12px] text-gray-600">
-          This job is one piece on one table. Other pieces stay on the rack until you open them (or add them below).
-        </p>
-        <ul className="grid gap-1" aria-label="Pieces in this job">
+        <DrawerNote>This job is one piece on one table. Other pieces stay on the rack until you open them (or add them below).</DrawerNote>
+        <ul className="grid gap-3" aria-label="Pieces in this job">
           {pieces.map((row) => (
-            <li key={row.barcode} className="flex items-center justify-between gap-2 font-mono text-[12px] font-bold text-gray-900">
-              <span>{row.barcode}</span>
+            <li key={row.barcode} className="flex items-center justify-between gap-2">
+              <DrawerJobItem icon="ri-shirt-line" code={row.barcode} meta={row.rollBarcode ? [`roll ${row.rollBarcode}`] : []} />
               {pieces.length > 1 && row.barcode !== openedBarcode ? (
                 <button
                   type="button"
-                  className="rounded border border-gray-200 bg-white px-2 py-0.5 text-[10px] font-bold text-gray-600 hover:bg-gray-50"
+                  className="rounded-lg border border-[#e5e5ea] bg-white px-2.5 py-1 text-xs font-semibold text-[#6e6e73] hover:bg-[#f5f5f7]"
                   onClick={() => onRemovePiece(row.barcode)}
                   aria-label={`Remove ${row.barcode} from this job`}
                 >
@@ -67,13 +62,13 @@ export function CutStartSection({
           ))}
         </ul>
         {rackSiblings.length ? (
-          <div className="grid gap-1 rounded border border-dashed border-gray-200 p-2">
-            <p className="text-[10px] font-bold uppercase tracking-wide text-gray-500">Also on this rack (optional)</p>
+          <div className="grid gap-2 rounded-xl border border-dashed border-[#d2d2d7] p-3">
+            <p className="text-xs font-semibold uppercase tracking-wide text-[#8e8e93]">Also on this rack (optional)</p>
             {rackSiblings.map((row) => (
               <button
                 key={row.barcode}
                 type="button"
-                className="rounded border border-gray-200 bg-white px-2 py-1 text-left font-mono text-[11px] font-medium text-purple-700 hover:bg-purple-50"
+                className="rounded-lg border border-[#e5e5ea] bg-white px-3 py-2 text-left font-mono text-sm font-medium text-[rgb(var(--primary))] hover:bg-[rgb(var(--primary)/0.06)]"
                 onClick={() => onAddPiece(row)}
                 aria-label={`Add ${row.barcode} to this table job`}
               >
@@ -82,47 +77,29 @@ export function CutStartSection({
             ))}
           </div>
         ) : null}
-        <label className="text-[11px] font-bold text-[#495057]" htmlFor="spRack">
-          Current rack
-        </label>
-        <input
-          id="spRack"
-          aria-label="Current rack"
-          className={`${fieldClass} cursor-not-allowed bg-gray-50`}
-          value={rackCode}
-          autoComplete="off"
-          readOnly
-          disabled
-        />
-        <label className="text-[11px] font-bold text-[#495057]" htmlFor="spTable">
-          Table
-        </label>
-        <input
+        <DrawerReadField id="spRack" label="Current rack" value={rackCode} />
+        <DrawerPickField
           id="spTable"
-          aria-label="Table barcode"
-          className={fieldClass}
+          label="Table"
+          hint="Pick the cutting table. A machine from another floor is not filled in."
           value={tableBarcode}
-          autoComplete="off"
-          placeholder="Scan table"
-          onChange={(event) => onTableChange(event.target.value)}
-          required
+          onChange={onTableChange}
+          searchPlaceholder="Search table"
+          pickPlaceholder="Pick a table"
+          options={machines
+            .filter((machine) => machine.barcode)
+            .map((machine) => ({
+              id: machine.id,
+              value: machine.barcode || '',
+              label: `${machine.name} · ${machine.barcode}`,
+            }))}
         />
-        <select aria-label="Table" className={fieldClass} value={tableBarcode} onChange={(event) => onTableChange(event.target.value)}>
-          <option value="">Select table</option>
-          {machines.map((machine) => (
-            <option key={machine.id} value={machine.barcode || ''}>
-              {machine.name} · {machine.barcode}
-            </option>
-          ))}
-        </select>
-        <button
-          type="submit"
-          className={floorActionClass}
+        <DrawerPrimaryButton
           disabled={loading || !tableBarcode.trim()}
           title={tableBarcode.trim() ? 'Put this piece on the table' : 'Pick or scan a table first'}
         >
           {pieces.length > 1 ? `Start ${pieces.length} pieces on this table` : 'Start this piece'}
-        </button>
+        </DrawerPrimaryButton>
       </form>
     </DrawerSection>
   );

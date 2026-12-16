@@ -3,6 +3,15 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { FactoryDrawer, DrawerSection } from '@/shared/components/factory/FactoryDrawer';
+import {
+  DrawerJobItem,
+  DrawerNote,
+  DrawerPickField,
+  DrawerPrimaryButton,
+  DrawerReadField,
+  DrawerSecondaryButton,
+  DrawerTextField,
+} from '@/shared/components/factory/DrawerFields';
 import { factoryRequest } from '@/shared/services/factoryApi';
 import { Container, Machine, ProductionRack } from '@/shared/services/phase3CatalogService';
 import { floorEquipmentFilter } from '@/shared/constants/productionFloors';
@@ -14,8 +23,6 @@ const PIECE_FLOORS = new Set(['vertical-cut', 'selvage', 'half-moon', 'vertical-
 
 type StartMode = 'machine' | 'rack-machine' | 'none';
 type PlaceMode = 'bundles' | 'container' | 'count' | 'packing';
-
-const fieldClass = 'w-full rounded border border-gray-200 px-3 py-1.5 text-[11px] font-medium text-[#495057] focus:border-purple-300 focus:ring-0';
 
 /**
  * Start and put-away for one bundle.
@@ -153,22 +160,19 @@ export function StationJobDrawer({
   return (
     <FactoryDrawer open title={title} subtitle={bundle.orderNumber || bundle.orderId.slice(-6)} onClose={onClose}>
       <DrawerSection title="Bundles">
-        <ul className="grid gap-2 p-3">
+        <ul className="grid gap-3">
           {bundles.map((row) => (
-            <li key={row.barcode} className="flex flex-wrap items-center gap-2 text-[12px] text-gray-900">
-              <span className="font-mono font-bold">{row.barcode}</span>
-              <span className="text-gray-600"> · {row.finalGood || row.qty} pcs</span>
+            <li key={row.barcode} className="grid gap-2">
+              <DrawerJobItem code={row.barcode} meta={[`${row.finalGood || row.qty} pcs`, row.orderNumber || bundle.orderNumber]} />
               {row.barcode ? (
-                <button
-                  type="button"
-                  className="rounded border border-gray-200 px-2 py-0.5 text-[10px] font-bold text-[#495057] hover:bg-gray-50"
+                <DrawerSecondaryButton
                   onClick={() => {
                     setPrintBarcode(row.barcode);
                     window.setTimeout(() => triggerBundleLabelPrint(), 0);
                   }}
                 >
                   Print label
-                </button>
+                </DrawerSecondaryButton>
               ) : null}
             </li>
           ))}
@@ -187,62 +191,63 @@ export function StationJobDrawer({
       </DrawerSection>
       {showStart ? (
         <DrawerSection title="Start">
-          <form className="grid gap-3 p-3" onSubmit={(event) => { event.preventDefault(); begin().catch(() => undefined); }}>
-            {start === 'rack-machine' ? (
-              <>
-                <label className="text-[11px] font-bold text-[#495057]" htmlFor="stRack">Current rack</label>
-                <input
-                  id="stRack"
-                  aria-label="Current rack"
-                  className={`${fieldClass} cursor-not-allowed bg-gray-50`}
-                  value={rackCode}
-                  readOnly
-                  disabled
-                />
-              </>
-            ) : null}
-            <label className="text-[11px] font-bold text-[#495057]" htmlFor="stStation">{stationLabel}</label>
-            <input id="stStation" aria-label={`${stationLabel} barcode`} className={fieldClass} value={station} onChange={(event) => setStation(event.target.value)} required />
-            <select aria-label={stationLabel} className={fieldClass} value={station} onChange={(event) => setStation(event.target.value)}>
-              <option value="">Select</option>
-              {machines.map((machine) => <option key={machine.id} value={machine.barcode || ''}>{machine.name} · {machine.barcode}</option>)}
-            </select>
-            <button
-              type="submit"
-              className="rounded bg-purple-600 px-3 py-1.5 text-[11px] font-bold text-white disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-gray-600"
+          <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); begin().catch(() => undefined); }}>
+            {start === 'rack-machine' ? <DrawerReadField id="stRack" label="Current rack" value={rackCode} /> : null}
+            <DrawerPickField
+              id="stStation"
+              label={stationLabel}
+              hint={`Pick the ${stationLabel.toLowerCase()}. A machine from another floor is not filled in.`}
+              value={station}
+              onChange={setStation}
+              searchPlaceholder={`Search ${stationLabel.toLowerCase()}`}
+              pickPlaceholder={`Pick a ${stationLabel.toLowerCase()}`}
+              options={machines
+                .filter((machine) => machine.barcode)
+                .map((machine) => ({
+                  id: machine.id,
+                  value: machine.barcode || '',
+                  label: `${machine.name} · ${machine.barcode}`,
+                }))}
+            />
+            <DrawerPrimaryButton
               disabled={loading || !station.trim()}
               title={station.trim() ? 'Start this bundle' : 'Scan or select the machine first'}
             >
-              Start
-            </button>
+              {loading ? 'Starting…' : 'Start'}
+            </DrawerPrimaryButton>
           </form>
         </DrawerSection>
       ) : (
         <DrawerSection title={place === 'count' ? 'Count' : 'Put away'}>
-          <form className="grid gap-3 p-3" onSubmit={(event) => { event.preventDefault(); finish().catch(() => undefined); }}>
+          <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); finish().catch(() => undefined); }}>
             {place === 'count' ? (
-              <>
-                <label className="text-[11px] font-bold text-[#495057]" htmlFor="stCount">Piece count</label>
-                <input id="stCount" aria-label="Piece count" className={fieldClass} inputMode="numeric" value={count} onChange={(event) => setCount(event.target.value)} required />
-              </>
+              <DrawerTextField id="stCount" label="Piece count" inputMode="numeric" value={count} onChange={setCount} required />
             ) : null}
             {place === 'container' ? (
-              <>
-                <label className="text-[11px] font-bold text-[#495057]" htmlFor="stContainer">Container</label>
-                <input id="stContainer" aria-label="Container barcode" className={fieldClass} value={destination} onChange={(event) => setDestination(event.target.value)} required />
-                <select aria-label="Container list" className={fieldClass} value={destination} onChange={(event) => setDestination(event.target.value)}>
-                  <option value="">Select container</option>
-                  {containers.map((row) => <option key={row.id} value={row.code}>{row.name} · {row.code}</option>)}
-                </select>
-                {!containers.length ? <p className="text-[12px] text-gray-600">No bundle containers are in the catalog. <Link className="font-bold text-purple-600" href="/catalog/containers">Containers</Link></p> : null}
-              </>
+              <DrawerPickField
+                id="stContainer"
+                label="Container"
+                value={destination}
+                onChange={setDestination}
+                searchPlaceholder="Search container"
+                pickPlaceholder="Pick a container"
+                options={containers.map((row) => ({ id: row.id, value: row.code, label: `${row.name} · ${row.code}` }))}
+                empty={
+                  <p className="text-sm text-[#6e6e73]">
+                    No bundle containers are in the catalog.{' '}
+                    <Link className="font-semibold text-[rgb(var(--primary))]" href="/catalog/containers">
+                      Containers
+                    </Link>
+                  </p>
+                }
+              />
             ) : null}
             {place === 'bundles' || place === 'packing' ? (
               <>
                 {thread ? (
                   <>
                     {threadHint.lines.length ? (
-                      <ul className="grid gap-1 text-[12px] text-gray-700">
+                      <ul className="grid gap-1 text-sm text-[#3a3a3c]">
                         {threadHint.lines.map((line) => (
                           <li key={`${line.name}-${line.perPiece}`}>
                             {line.name} · {line.perPiece} per piece
@@ -250,37 +255,34 @@ export function StationJobDrawer({
                         ))}
                       </ul>
                     ) : (
-                      <p className="text-[12px] text-gray-600">No embroidery thread is pinned on this order.</p>
+                      <DrawerNote>No embroidery thread is pinned on this order.</DrawerNote>
                     )}
-                    <label className="text-[11px] font-bold text-[#495057]" htmlFor="stThread">
-                      Embroidery thread
-                    </label>
-                    <input
-                      id="stThread"
-                      aria-label="Embroidery thread"
-                      type="number"
-                      className={`${fieldClass} cursor-not-allowed bg-gray-50`}
-                      value={threadExpected}
-                      readOnly
-                      disabled
-                    />
-                    <p className="text-[10px] text-gray-500">
+                    <DrawerReadField id="stThread" label="Embroidery thread" value={String(threadExpected)} icon="ri-scissors-cut-line" />
+                    <p className="text-xs text-[#8e8e93]">
                       {pieces} piece{pieces === 1 ? '' : 's'} × {threadHint.perPiece} per piece
                     </p>
                   </>
                 ) : null}
-                <label className="text-[11px] font-bold text-[#495057]" htmlFor="stDest">{place === 'packing' ? 'Packing rack' : 'Bundles rack'}</label>
-                <input id="stDest" aria-label={place === 'packing' ? 'Packing rack' : 'Bundles rack'} className={fieldClass} value={destination} onChange={(event) => setDestination(event.target.value)} required />
-                <select aria-label="Rack list" className={fieldClass} value={destination} onChange={(event) => setDestination(event.target.value)}>
-                  <option value="">Select rack</option>
-                  {racks.map((rack) => <option key={rack.id} value={rack.code}>{rack.name} · {rack.code}</option>)}
-                </select>
-                {!racks.length ? <p className="text-[12px] text-gray-600"><Link className="font-bold text-purple-600" href="/catalog/production-racks">Production racks</Link></p> : null}
+                <DrawerPickField
+                  id="stDest"
+                  label={place === 'packing' ? 'Packing rack' : 'Bundles rack'}
+                  value={destination}
+                  onChange={setDestination}
+                  searchPlaceholder="Search rack"
+                  pickPlaceholder="Pick a rack"
+                  options={racks.map((rack) => ({ id: rack.id, value: rack.code, label: `${rack.name} · ${rack.code}` }))}
+                  empty={
+                    <p className="text-sm text-[#6e6e73]">
+                      <Link className="font-semibold text-[rgb(var(--primary))]" href="/catalog/production-racks">
+                        Production racks
+                      </Link>
+                    </p>
+                  }
+                />
               </>
             ) : null}
-            <button
-              type="submit"
-              className="rounded bg-purple-600 px-3 py-1.5 text-[11px] font-bold text-white disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-gray-600"
+            <DrawerPrimaryButton
+              icon={place === 'count' ? 'ri-scissors-cut-line' : 'ri-inbox-archive-line'}
               disabled={loading || (place === 'count' ? !(Number(count) > 0 && Number.isInteger(Number(count))) : !destination.trim())}
               title={
                 place === 'count'
@@ -292,12 +294,12 @@ export function StationJobDrawer({
                     : 'Scan or select where this goes first'
               }
             >
-              {place === 'count' ? 'Break bundle' : 'Put away'}
-            </button>
+              {loading ? 'Saving…' : place === 'count' ? 'Break bundle' : 'Put away'}
+            </DrawerPrimaryButton>
           </form>
         </DrawerSection>
       )}
-      {error ? <p className="px-3 pb-3 text-[12px] text-red-600" role="alert">{error}</p> : null}
+      {error ? <p className="text-sm text-red-600" role="alert">{error}</p> : null}
     </FactoryDrawer>
   );
 }

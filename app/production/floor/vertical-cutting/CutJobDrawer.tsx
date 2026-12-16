@@ -3,13 +3,21 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { FactoryDrawer, DrawerSection } from '@/shared/components/factory/FactoryDrawer';
+import {
+  DrawerJobItem,
+  DrawerNote,
+  DrawerPickField,
+  DrawerPrimaryButton,
+  DrawerSecondaryButton,
+  DrawerTextField,
+} from '@/shared/components/factory/DrawerFields';
 import { factoryRequest } from '@/shared/services/factoryApi';
 import { listProductionRacks, Machine, ProductionRack } from '@/shared/services/phase3CatalogService';
 import { floorEquipmentFilter } from '@/shared/constants/productionFloors';
 import { loadFloorMachines } from '../shared/floorCatalogCache';
 import { RackPrintItem } from '@/shared/utils/qzRackPrint';
 import { RackPrintSettingsModal } from '@/app/store/racks/RackPrintSettingsModal';
-import { floorActionClass, NextFloor, racksOnFloor } from '../shared/floorStepUi';
+import { NextFloor, racksOnFloor } from '../shared/floorStepUi';
 import { piecePrintItem, PieceLabel } from './PieceLabel';
 import { PiecePrintPickModal } from './PiecePrintPickModal';
 import { PlaceNotice, PlaceRackModal } from './PlaceRackModal';
@@ -232,191 +240,146 @@ export function CutJobDrawer({
       onClose={requestClose}
     >
       <DrawerSection title="Roll">
-        <dl className="grid grid-cols-2 gap-2 p-3 text-[12px]">
-          {[
-            ['Fabric', job.fabricName || '—'],
-            ['Metres', job.qtyMeters || '—'],
-            ['Pieces per cut', job.piecesPerCut],
-            ['Order', job.orderNumber || job.orderId.slice(-6)],
-          ].map(([label, value]) => (
-            <div key={String(label)}>
-              <dt className="text-[10px] font-bold uppercase text-gray-500">{label}</dt>
-              <dd className="font-medium text-gray-900">{value}</dd>
-            </div>
-          ))}
-        </dl>
+        <div className="grid gap-3">
+          <DrawerJobItem
+            icon="ri-scissors-cut-line"
+            code={job.rollBarcode}
+            meta={[`${job.qtyMeters || '—'} m`, job.orderNumber || job.orderId.slice(-6)]}
+          />
+          <DrawerNote>
+            {job.fabricName || 'Fabric not named'} · {job.piecesPerCut} piece{job.piecesPerCut === 1 ? '' : 's'} per cut
+          </DrawerNote>
+        </div>
       </DrawerSection>
       {!pieces.length ? (
         <DrawerSection title="Start">
           <form
-            className="grid gap-3 p-3"
+            className="grid gap-4"
             onSubmit={(event) => {
               event.preventDefault();
               confirmCut().catch(() => undefined);
             }}
           >
-            <p className="text-[12px] text-gray-600">Pick the cutting machine, then confirm. Piece labels print after the cut. Put them on a rack in the next step.</p>
-            <label className="text-[11px] font-bold text-[#495057]" htmlFor="machineBarcode">
-              Machine barcode
-            </label>
-            <input
+            <DrawerNote>Pick the cutting machine, then confirm. Piece labels print after the cut. Put them on a rack in the next step.</DrawerNote>
+            <DrawerPickField
               id="machineBarcode"
-              aria-label="Machine barcode"
-              className="w-full rounded border border-gray-200 px-3 py-1.5 text-[11px] font-medium text-[#495057] placeholder:text-gray-400 focus:border-purple-300 focus:ring-0"
+              label="Machine"
+              hint="This floor only. A machine from another floor is not filled in."
               value={machineBarcode}
-              autoComplete="off"
-              placeholder="Scan machine"
-              onChange={(event) => setMachineBarcode(event.target.value)}
-              required
+              onChange={setMachineBarcode}
+              searchPlaceholder="Search machine"
+              pickPlaceholder="Pick a machine"
+              options={machines.map((machine) => ({
+                id: machine.id,
+                value: machine.barcode || '',
+                label: `${machine.name} · ${machine.barcode}`,
+              }))}
             />
-            <label className="text-[11px] font-bold text-[#495057]" htmlFor="machineSelect">
-              Machine
-            </label>
-            <select
-              id="machineSelect"
-              aria-label="Machine"
-              className="w-full cursor-pointer appearance-none rounded border border-gray-200 px-3 py-1.5 text-[11px] font-medium text-[#495057] focus:border-gray-300 focus:ring-0"
-              value={machineBarcode}
-              onChange={(event) => setMachineBarcode(event.target.value)}
-            >
-              <option value="">Select machine</option>
-              {machines.map((machine) => (
-                <option key={machine.id} value={machine.barcode}>
-                  {machine.name} · {machine.barcode}
-                </option>
-              ))}
-            </select>
-            <button
-              type="submit"
-              className="flex items-center justify-center gap-1.5 rounded bg-purple-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm hover:bg-purple-700 disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-gray-600"
+            <DrawerPrimaryButton
               disabled={loading || !machineBarcode.trim()}
               title={machineBarcode.trim() ? 'Confirm this cut' : 'Scan or select a machine first'}
             >
-              Confirm cut
-            </button>
+              {loading ? 'Cutting…' : 'Confirm cut'}
+            </DrawerPrimaryButton>
           </form>
         </DrawerSection>
       ) : (
         <>
           <DrawerSection title="Piece labels">
-            <div className="grid gap-3 p-3">
-              <p className="text-[12px] text-gray-600">The bars are the piece barcode. Print one sticker, or choose several. QZ Tray uses the same 50 mm × 25 mm size as a rack barcode.</p>
+            <div className="grid gap-3">
+              <DrawerNote>The bars are the piece barcode. Print one sticker, or choose several. QZ Tray uses the same 50 mm × 25 mm size as a rack barcode.</DrawerNote>
               <PieceLabel
                 pieces={pieces}
                 orderNumber={job.orderNumber}
                 rollBarcode={job.rollBarcode}
                 onPrint={(piece) => setPrintItems([piecePrintItem(piece, job.orderNumber, job.rollBarcode)])}
               />
-              <button
-                type="button"
-                className="inline-flex w-fit items-center gap-1 rounded-md bg-primary px-2.5 py-1.5 text-[11px] font-bold text-white"
-                aria-label="Print piece barcodes"
-                onClick={() => setPrintPick(true)}
-              >
-                <i className="ri-barcode-line" aria-hidden /> Print barcode
-              </button>
+              <DrawerSecondaryButton onClick={() => setPrintPick(true)} title="Print piece barcodes">
+                Print barcode
+              </DrawerSecondaryButton>
             </div>
           </DrawerSection>
           {waiting.length ? (
             <DrawerSection title="Put away">
               <form
-                className="grid gap-3 p-3"
+                className="grid gap-4"
                 onSubmit={(event) => {
                   event.preventDefault();
                   placeScanned();
                 }}
               >
                 {mastersMissing ? (
-                  <p className="text-[12px] text-gray-600">
+                  <DrawerNote>
                     No pieces racks are in the catalog.{' '}
-                    <Link className="text-purple-600 hover:text-purple-700" href="/catalog/production-racks">
+                    <Link className="font-semibold text-[rgb(var(--primary))]" href="/catalog/production-racks">
                       Add a rack
                     </Link>
                     . A code that already exists can still be scanned.
-                  </p>
+                  </DrawerNote>
                 ) : null}
-                <p className="text-[12px] text-gray-600">
-                  Place one piece, or every waiting piece, on a selvage rack. Confirm before they move.
-                </p>
-                <ul className="grid gap-1.5" aria-label="Pieces from this cut">
+                <DrawerNote>Place one piece, or every waiting piece, on a selvage rack. Confirm before they move.</DrawerNote>
+                <ul className="grid gap-2" aria-label="Pieces from this cut">
                   {pieces.map((piece) => (
-                    <li key={piece.barcode} className="flex items-center justify-between gap-2 rounded border border-gray-200 bg-white px-2 py-1.5">
+                    <li key={piece.barcode} className="flex items-center justify-between gap-2 rounded-xl border border-[#e5e5ea] bg-white px-3 py-2">
                       <div className="min-w-0">
-                        <p className="truncate font-mono text-[12px] font-bold text-gray-900">{piece.barcode}</p>
-                        <p className={`text-[10px] font-bold uppercase ${piece.status === 'on-rack' ? 'text-emerald-700' : 'text-amber-700'}`}>
+                        <p className="truncate font-mono text-sm font-bold text-[#1d1d1f]">{piece.barcode}</p>
+                        <p className={`text-xs font-semibold uppercase ${piece.status === 'on-rack' ? 'text-emerald-700' : 'text-amber-700'}`}>
                           {piece.status === 'on-rack' ? 'On rack' : 'Waiting'}
                         </p>
                       </div>
                       {piece.status === 'cut' ? (
                         <button
                           type="button"
-                          className="shrink-0 rounded border border-gray-200 bg-white px-2.5 py-1 text-[11px] font-bold text-[#495057] hover:bg-gray-50 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-400"
+                          className="shrink-0 rounded-lg border border-[#e5e5ea] bg-white px-3 py-1.5 text-xs font-semibold text-[#1d1d1f] hover:bg-[#f5f5f7] disabled:cursor-not-allowed disabled:text-[#8e8e93]"
                           disabled={loading}
                           onClick={() => askPlace([piece.barcode])}
                         >
                           Place
                         </button>
                       ) : (
-                        <span className="shrink-0 text-[10px] font-bold uppercase text-emerald-700">Placed</span>
+                        <span className="shrink-0 text-xs font-semibold uppercase text-emerald-700">Placed</span>
                       )}
                     </li>
                   ))}
                 </ul>
-                <label className="text-[11px] font-bold text-[#495057]" htmlFor="rackCode">
-                  Selvage rack
-                </label>
-                <input
+                <DrawerPickField
                   id="rackCode"
-                  aria-label="Rack barcode"
-                  className="w-full rounded border border-gray-200 px-3 py-1.5 text-[11px] font-medium text-[#495057] focus:border-purple-300 focus:ring-0"
+                  label="Selvage rack"
                   value={rackCode}
-                  autoComplete="off"
-                  onChange={(event) => setRackCode(event.target.value)}
-                  required
+                  onChange={setRackCode}
+                  searchPlaceholder="Search rack"
+                  pickPlaceholder="Pick a rack"
+                  options={racks.map((rack) => ({
+                    id: rack.id,
+                    value: rack.code,
+                    label: `${rack.name} · ${rack.code}`,
+                  }))}
                 />
-                <select
-                  aria-label="Pieces rack"
-                  className="w-full rounded border border-gray-200 px-3 py-1.5 text-[11px] font-medium text-[#495057]"
-                  value={rackCode}
-                  onChange={(event) => setRackCode(event.target.value)}
-                >
-                  <option value="">Select rack</option>
-                  {racks.map((rack) => (
-                    <option key={rack.id} value={rack.code}>
-                      {rack.name} · {rack.code}
-                    </option>
-                  ))}
-                </select>
-                <label className="text-[11px] font-bold text-[#495057]" htmlFor="pieceScan">
-                  Piece barcode
-                </label>
-                <input
+                <DrawerTextField
                   id="pieceScan"
-                  aria-label="Piece barcode"
-                  className="w-full rounded border border-gray-200 px-3 py-1.5 text-[11px] font-medium text-[#495057] focus:border-purple-300 focus:ring-0"
+                  label="Piece barcode"
                   value={pieceScan}
-                  autoComplete="off"
+                  onChange={setPieceScan}
                   placeholder="Scan one piece"
-                  onChange={(event) => setPieceScan(event.target.value)}
+                  icon="ri-barcode-line"
                 />
-                <div className="flex flex-wrap gap-2">
-                  <button
+                <div className="grid gap-2">
+                  <DrawerSecondaryButton
                     type="submit"
-                    className="rounded border border-gray-200 bg-white px-3 py-1.5 text-[11px] font-bold text-[#495057] hover:bg-gray-50 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-400"
                     disabled={loading || !pieceScan.trim()}
                     title={pieceScan.trim() ? 'Confirm placing this piece' : 'Scan one piece first'}
                   >
                     Place this piece
-                  </button>
-                  <button
+                  </DrawerSecondaryButton>
+                  <DrawerPrimaryButton
                     type="button"
-                    className="rounded bg-purple-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm hover:bg-purple-700 disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-gray-600"
+                    icon="ri-inbox-archive-line"
                     disabled={loading || !waiting.length}
                     title={waiting.length ? 'Confirm placing every waiting piece on this rack' : 'Every piece is already on a rack'}
                     onClick={() => askPlace(waiting.map((piece) => piece.barcode))}
                   >
                     Place all on this rack
-                  </button>
+                  </DrawerPrimaryButton>
                 </div>
               </form>
             </DrawerSection>
@@ -425,17 +388,17 @@ export function CutJobDrawer({
       )}
       {done ? (
         <DrawerSection title="Done">
-          <div className="grid gap-3 p-3">
-            <p className="text-[12px] text-gray-800">Pieces are on the selvage rack.</p>
+          <div className="grid gap-4">
+            <DrawerNote>Pieces are on the selvage rack.</DrawerNote>
             <NextFloor href="/production/floor/selvage-cutting" label="Selvage cutting" />
-            <button type="button" className={floorActionClass} onClick={onClose}>
+            <DrawerPrimaryButton type="button" icon="ri-check-line" onClick={onClose}>
               Close
-            </button>
+            </DrawerPrimaryButton>
           </div>
         </DrawerSection>
       ) : null}
       {error ? (
-        <p className="text-[12px] text-red-600" role="alert">
+        <p className="text-sm text-red-600" role="alert">
           {error}
         </p>
       ) : null}

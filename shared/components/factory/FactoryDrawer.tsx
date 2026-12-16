@@ -48,11 +48,11 @@ export function FactoryDrawer({
         className={`ui-factory-drawer__panel ui-panel flex h-full w-full max-w-md flex-col overflow-hidden bg-white sm:max-w-lg ${wide ? 'md:max-w-3xl' : 'md:max-w-xl'}`}
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="ui-factory-drawer__grabber hidden sm:block" aria-hidden />
+        <div className="ui-factory-drawer__grabber hidden" aria-hidden />
         <header className="ui-factory-drawer__header flex shrink-0 items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
-            <h2 className="truncate text-base font-semibold tracking-tight text-[#1d1d1f]">{title}</h2>
-            {subtitle ? <p className="mt-0.5 truncate text-sm font-medium text-[#6e6e73]">{subtitle}</p> : null}
+            <h2 className="truncate text-xl font-bold tracking-tight text-[#1d1d1f]">{title}</h2>
+            {subtitle ? <p className="mt-0.5 truncate text-sm font-medium text-[#8e8e93]">{subtitle}</p> : null}
             {status ? (
               <div className="mt-2">
                 <UiStatusBadge status={status} />

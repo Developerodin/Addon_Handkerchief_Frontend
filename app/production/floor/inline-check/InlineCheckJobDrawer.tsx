@@ -2,12 +2,16 @@
 
 import React, { useEffect, useState } from 'react';
 import { FactoryDrawer, DrawerSection } from '@/shared/components/factory/FactoryDrawer';
+import {
+  DrawerJobItem,
+  DrawerPickField,
+  DrawerPrimaryButton,
+  DrawerReadField,
+  DrawerSecondaryButton,
+} from '@/shared/components/factory/DrawerFields';
 import { factoryRequest } from '@/shared/services/factoryApi';
 import { listProductionRacks, ProductionRack } from '@/shared/services/phase3CatalogService';
 import { InlineCheckBundle, InlineCheckMachine } from './types';
-
-const fieldClass =
-  'w-full rounded border border-gray-200 px-3 py-1.5 text-[11px] font-medium text-[#495057] focus:border-purple-300 focus:ring-0';
 
 /**
  * One-step inline check: confirm against a horizontal-hemming machine and place on a bundles rack.
@@ -82,22 +86,16 @@ export function InlineCheckJobDrawer({
       onClose={onClose}
     >
       <DrawerSection title="Bundle">
-        <p className="p-3 font-mono text-[12px] font-bold text-gray-900">
-          {bundle.barcode}
-          <span className="ml-2 font-sans font-medium text-gray-600">· {bundle.qty} pcs</span>
-        </p>
+        <DrawerJobItem code={bundle.barcode} meta={[`${bundle.qty} pcs`, bundle.orderNumber || bundle.orderId.slice(-6)]} />
       </DrawerSection>
       <DrawerSection title="Horizontal hemming machine">
-        <p className="p-3 text-[12px] text-gray-900">
-          <span className="font-bold">{machineLabel}</span>
-          <span className="ml-2 font-mono text-gray-600">{hemMachine.barcode}</span>
-        </p>
+        <DrawerReadField id="ilcMachine" label="Machine" value={`${machineLabel} · ${hemMachine.barcode}`} icon="ri-scissors-cut-line" />
       </DrawerSection>
       <DrawerSection title="Confirm">
-        <label className="flex cursor-pointer items-start gap-2 p-3 text-[12px] text-gray-800">
+        <label className="flex cursor-pointer items-start gap-3 text-sm text-[#1d1d1f]">
           <input
             type="checkbox"
-            className="mt-0.5"
+            className="mt-1 h-4 w-4 rounded border-[#d2d2d7] text-[rgb(var(--primary))]"
             checked={confirmed}
             onChange={(event) => setConfirmed(event.target.checked)}
           />
@@ -107,48 +105,38 @@ export function InlineCheckJobDrawer({
         </label>
       </DrawerSection>
       <DrawerSection title="Bundles rack">
-        <div className="grid gap-2 p-3">
-          <label className="text-[10px] font-bold uppercase tracking-wider text-gray-500" htmlFor="ilcRack">
-            Put bundle on rack
-          </label>
-          <select
-            id="ilcRack"
-            aria-label="Bundles rack"
-            className={fieldClass}
-            value={rackCode}
-            onChange={(event) => setRackCode(event.target.value)}
-          >
-            <option value="">Select rack</option>
-            {racks.map((rack) => (
-              <option key={rack.id} value={rack.code || rack.barcode}>
-                {rack.name || rack.code} ({rack.code})
-              </option>
-            ))}
-          </select>
-        </div>
+        <DrawerPickField
+          id="ilcRack"
+          label="Put bundle on rack"
+          value={rackCode}
+          onChange={setRackCode}
+          searchPlaceholder="Search rack"
+          pickPlaceholder="Pick a rack"
+          options={racks.map((rack) => ({
+            id: rack.id,
+            value: rack.code || rack.barcode || '',
+            label: `${rack.name || rack.code} · ${rack.code}`,
+          }))}
+        />
       </DrawerSection>
       {error ? (
-        <p className="px-3 text-[12px] text-red-600" role="alert">
+        <p className="mb-3 text-sm text-red-600" role="alert">
           {error}
         </p>
       ) : null}
-      <div className="flex justify-end gap-2 border-t border-gray-100 p-3">
-        <button
+      <div className="grid gap-2">
+        <DrawerPrimaryButton
           type="button"
-          className="rounded border border-gray-200 px-3 py-1.5 text-[11px] font-bold text-[#495057] hover:bg-gray-50"
-          onClick={onClose}
-          disabled={loading}
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          className="rounded bg-purple-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-purple-700 disabled:opacity-60"
-          onClick={() => save().catch(() => undefined)}
+          icon="ri-inbox-archive-line"
           disabled={loading || !rackCode}
+          title={rackCode ? 'Save and place this bundle' : 'Pick a rack first'}
+          onClick={() => save().catch(() => undefined)}
         >
           {loading ? 'Saving…' : 'Save & place on rack'}
-        </button>
+        </DrawerPrimaryButton>
+        <DrawerSecondaryButton disabled={loading} onClick={onClose}>
+          Cancel
+        </DrawerSecondaryButton>
       </div>
     </FactoryDrawer>
   );

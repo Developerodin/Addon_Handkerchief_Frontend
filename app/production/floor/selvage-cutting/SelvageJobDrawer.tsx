@@ -3,12 +3,13 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { FactoryDrawer, DrawerSection } from '@/shared/components/factory/FactoryDrawer';
+import { DrawerJobItem, DrawerNote, DrawerPrimaryButton, DrawerReadField } from '@/shared/components/factory/DrawerFields';
 import { factoryRequest } from '@/shared/services/factoryApi';
 import { listProductionRacks, Machine, ProductionRack } from '@/shared/services/phase3CatalogService';
 import { floorEquipmentFilter } from '@/shared/constants/productionFloors';
 import { loadFloorMachines } from '../shared/floorCatalogCache';
 import { FloorActionModal, FloorDialog } from '../shared/FloorActionModal';
-import { floorActionClass, NextFloor, PickOrScan, rackDisplay, racksOnFloor } from '../shared/floorStepUi';
+import { NextFloor, PickOrScan, rackDisplay, racksOnFloor } from '../shared/floorStepUi';
 import { SelvagePiece } from './types';
 
 /**
@@ -173,37 +174,31 @@ export function SelvageJobDrawer({
     <>
     <FactoryDrawer open title="Selvage cutting" subtitle={piece.orderNumber || piece.orderId.slice(-6)} onClose={requestClose}>
       <DrawerSection title="Pieces">
-        <ul className="grid gap-2 p-3">
+        <ul className="grid gap-3">
           {pieces.map((row) => (
-            <li key={row.barcode} className="text-[12px] text-gray-900">
-              <span className="font-mono font-bold">{row.barcode}</span>
-              <span className="text-gray-600"> · roll {row.rollBarcode || '—'} · {row.orderNumber || row.orderId.slice(-6)}</span>
+            <li key={row.barcode}>
+              <DrawerJobItem
+                icon="ri-shirt-line"
+                code={row.barcode}
+                meta={[`roll ${row.rollBarcode || '—'}`, row.orderNumber || row.orderId.slice(-6)]}
+              />
             </li>
           ))}
         </ul>
       </DrawerSection>
-      <p className="px-3 text-[12px] text-gray-600">This floor works one piece at a time. Open the next barcode when this one is back on a rack.</p>
+      <div className="mb-4">
+        <DrawerNote>This floor works one piece at a time. Open the next barcode when this one is back on a rack.</DrawerNote>
+      </div>
       {step === 'start' ? (
         <DrawerSection title="Start">
           <form
-            className="grid gap-3 p-3"
+            className="grid gap-4"
             onSubmit={(event) => {
               event.preventDefault();
               askStart();
             }}
           >
-            <label className="text-[11px] font-bold text-[#495057]" htmlFor="currentRack">
-              Current rack
-            </label>
-            <input
-              id="currentRack"
-              aria-label="Current rack"
-              className="w-full cursor-not-allowed rounded border border-gray-200 bg-gray-50 px-3 py-1.5 text-[11px] font-medium text-[#495057]"
-              value={rackCode}
-              autoComplete="off"
-              readOnly
-              disabled
-            />
+            <DrawerReadField id="currentRack" label="Current rack" value={rackCode} />
             <PickOrScan
               id="machineBarcode"
               label="Table or machine"
@@ -212,27 +207,25 @@ export function SelvageJobDrawer({
               onChange={setMachineBarcode}
               options={machines.map((machine) => ({ id: machine.id, value: machine.barcode || '', label: `${machine.name} · ${machine.barcode}` }))}
             />
-            <button
-              type="submit"
-              className={floorActionClass}
+            <DrawerPrimaryButton
               disabled={loading || !machineBarcode.trim()}
               title={machineBarcode.trim() ? 'Confirm starting this piece' : 'Pick or scan a table first'}
             >
               Start this piece
-            </button>
+            </DrawerPrimaryButton>
           </form>
         </DrawerSection>
       ) : null}
       {step === 'away' ? (
         <DrawerSection title="Put away">
           <form
-            className="grid gap-3 p-3"
+            className="grid gap-4"
             onSubmit={(event) => {
               event.preventDefault();
               askPlace();
             }}
           >
-            <p className="text-[12px] text-gray-600">The edge is cut. Put this piece on a half moon rack. Confirm before it moves.</p>
+            <DrawerNote>The edge is cut. Put this piece on a half moon rack. Confirm before it moves.</DrawerNote>
             <PickOrScan
               id="destinationRack"
               label="Half moon rack"
@@ -240,39 +233,38 @@ export function SelvageJobDrawer({
               onChange={setDestination}
               options={nextRacks.map((rack) => ({ id: rack.id, value: rack.code, label: rack.name }))}
               empty={
-                <p className="text-[12px] text-gray-600">
+                <p className="text-sm text-[#6e6e73]">
                   No half moon racks yet.{' '}
-                  <Link className="font-bold text-purple-600" href="/catalog/production-racks">
+                  <Link className="font-semibold text-[rgb(var(--primary))]" href="/catalog/production-racks">
                     Add a rack
                   </Link>
                   . A code that already exists can still be scanned.
                 </p>
               }
             />
-            <button
-              type="submit"
-              className={floorActionClass}
+            <DrawerPrimaryButton
+              icon="ri-inbox-archive-line"
               disabled={loading || !destination.trim()}
               title={destination.trim() ? 'Confirm placing this piece' : 'Pick or scan a half moon rack first'}
             >
               Place this piece
-            </button>
+            </DrawerPrimaryButton>
           </form>
         </DrawerSection>
       ) : null}
       {step === 'done' ? (
         <DrawerSection title="Done">
-          <div className="grid gap-3 p-3">
-            <p className="text-[12px] text-gray-800">This piece is on the half moon rack.</p>
+          <div className="grid gap-4">
+            <DrawerNote>This piece is on the half moon rack.</DrawerNote>
             <NextFloor href="/production/floor/half-moon" label="Half moon cutting" />
-            <button type="button" className={floorActionClass} onClick={onClose}>
+            <DrawerPrimaryButton type="button" icon="ri-check-line" onClick={onClose}>
               Close
-            </button>
+            </DrawerPrimaryButton>
           </div>
         </DrawerSection>
       ) : null}
       {error ? (
-        <p className="text-[12px] text-red-600" role="alert">
+        <p className="text-sm text-red-600" role="alert">
           {error}
         </p>
       ) : null}

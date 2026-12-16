@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import React from 'react';
+import { DrawerPickField } from '@/shared/components/factory/DrawerFields';
 import { ProductionRack } from '@/shared/services/phase3CatalogService';
 
 export const floorActionClass =
@@ -64,39 +65,18 @@ export function PickOrScan({
   options: { id: string; value: string; label: string }[];
   empty?: React.ReactNode;
 }) {
-  const listed = options.some((option) => option.value === value);
   return (
-    <div className="grid gap-1.5">
-      <label className="text-[11px] font-bold text-[#495057]" htmlFor={id}>
-        {label}
-      </label>
-      {hint ? <p className="text-[11px] text-gray-600">{hint}</p> : null}
-      <div className="grid gap-1.5 rounded border border-gray-200 bg-gray-50/70 p-2">
-        <select
-          aria-label={label}
-          className="w-full cursor-pointer rounded border border-gray-200 bg-white px-3 py-1.5 text-[11px] font-medium text-[#495057]"
-          value={listed ? value : ''}
-          onChange={(event) => onChange(event.target.value)}
-        >
-          <option value="">{options.length ? 'Pick one' : 'Nothing saved for this floor'}</option>
-          {options.map((option) => (
-            <option key={option.id} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-        <input
-          id={id}
-          aria-label={`${label} code`}
-          className="w-full rounded border border-gray-200 bg-white px-3 py-1.5 text-[11px] font-medium text-[#495057] placeholder:text-gray-400 focus:border-purple-300 focus:ring-0"
-          value={value}
-          autoComplete="off"
-          placeholder="or scan the code"
-          onChange={(event) => onChange(event.target.value)}
-        />
-      </div>
-      {!options.length && empty ? empty : null}
-    </div>
+    <DrawerPickField
+      id={id}
+      label={label}
+      hint={hint}
+      value={value}
+      onChange={onChange}
+      options={options}
+      searchPlaceholder={`Search ${label.toLowerCase()}`}
+      pickPlaceholder={options.length ? `Pick ${label.toLowerCase()}` : 'Nothing saved for this floor'}
+      empty={empty}
+    />
   );
 }
 
@@ -116,9 +96,9 @@ export function rackDisplay(racks: ProductionRack[], code: string): string {
  */
 export function NextFloor({ href, label }: { href: string; label: string }) {
   return (
-    <p className="text-[12px] text-gray-800">
+    <p className="text-sm text-[#1d1d1f]">
       Next floor:{' '}
-      <Link className="font-bold text-purple-700 hover:text-purple-800" href={href}>
+      <Link className="font-semibold text-[rgb(var(--primary))] hover:opacity-80" href={href}>
         {label}
       </Link>
     </p>
