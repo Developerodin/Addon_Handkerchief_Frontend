@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { FactoryDrawer, DrawerSection } from '@/shared/components/factory/FactoryDrawer';
 import {
   DrawerJobItem,
+  DrawerNote,
   DrawerPickField,
   DrawerPrimaryButton,
   DrawerReadField,
@@ -11,19 +12,21 @@ import {
 } from '@/shared/components/factory/DrawerFields';
 import { factoryRequest } from '@/shared/services/factoryApi';
 import { listProductionRacks, ProductionRack } from '@/shared/services/phase3CatalogService';
-import { InlineCheckBundle, InlineCheckMachine } from './types';
+import { InlineCheckBundle, InlineCheckMachine, InlineCheckPhase } from './types';
 
 /**
- * One-step inline check: confirm against a horizontal-hemming machine and place on a bundles rack.
+ * Inline check: during hemming (on machine) logs only; after hemming places onto a bundles rack.
  */
 export function InlineCheckJobDrawer({
   bundle,
   hemMachine,
+  phase,
   onClose,
   onChanged,
 }: {
   bundle: InlineCheckBundle | null;
   hemMachine: InlineCheckMachine | null;
+  phase: InlineCheckPhase;
   onClose: () => void;
   onChanged: () => Promise<void>;
 }) {
@@ -33,6 +36,7 @@ export function InlineCheckJobDrawer({
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const jobKey = bundle?.id || '';
+  const duringHem = phase === 'during-hem';
 
   useEffect(() => {
     if (!jobKey || !bundle) return;
@@ -42,11 +46,11 @@ export function InlineCheckJobDrawer({
   }, [jobKey, bundle]);
 
   useEffect(() => {
-    if (!jobKey) return;
+    if (!jobKey || duringHem) return;
     listProductionRacks({ page: 1, limit: 200, status: 'active' })
       .then((page) => setRacks((page.results || []).filter((rack) => rack.stockType === 'bundles')))
       .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Could not load racks'));
-  }, [jobKey]);
+  }, [jobKey, duringHem]);
 
   if (!bundle || !hemMachine) return null;
 
@@ -57,6 +61,10 @@ export function InlineCheckJobDrawer({
       setError('Confirm inline checking is done for this bundle');
       return;
     }
+    if (!duringHem && !rackCode.trim()) {
+      setError('Pick a bundles rack first');
+      return;
+    }
     setLoading(true);
     setError('');
     try {
@@ -65,7 +73,7 @@ export function InlineCheckJobDrawer({
         body: JSON.stringify({
           bundleBarcode: bundle.barcode,
           hemMachineBarcode: hemMachine.barcode,
-          rackCode,
+          ...(duringHem ? {} : { rackCode }),
           confirmed: true,
         }),
       });
@@ -91,6 +99,16 @@ export function InlineCheckJobDrawer({
       <DrawerSection title="Horizontal hemming machine">
         <DrawerReadField id="ilcMachine" label="Machine" value={`${machineLabel} · ${hemMachine.barcode}`} icon="ri-scissors-cut-line" />
       </DrawerSection>
+      <div className="mb-4">
+        {duringHem ? (
+          <DrawerNote>
+            Bundle is on the machine (received for hemming). This only logs the check — hemming stay open until you
+            finish put-away on Horizontal hemming.
+          </DrawerNote>
+        ) : (
+          <DrawerNote>Hemming is finished. Confirm the check and put the bundle on a rack for thread cutting.</DrawerNote>
+        )}
+      </div>
       <DrawerSection title="Confirm">
         <label className="flex cursor-pointer items-start gap-3 text-sm text-[#1d1d1f]">
           <input
@@ -100,25 +118,36 @@ export function InlineCheckJobDrawer({
             onChange={(event) => setConfirmed(event.target.checked)}
           />
           <span>
-            Inline checking done for this bundle from <strong>{machineLabel}</strong>
+            Inline checking done for this bundle{' '}
+            {duringHem ? (
+              <>
+                while on <strong>{machineLabel}</strong>
+              </>
+            ) : (
+              <>
+                from <strong>{machineLabel}</strong> after hemming
+              </>
+            )}
           </span>
         </label>
       </DrawerSection>
-      <DrawerSection title="Bundles rack">
-        <DrawerPickField
-          id="ilcRack"
-          label="Put bundle on rack"
-          value={rackCode}
-          onChange={setRackCode}
-          searchPlaceholder="Search rack"
-          pickPlaceholder="Pick a rack"
-          options={racks.map((rack) => ({
-            id: rack.id,
-            value: rack.code || rack.barcode || '',
-            label: `${rack.name || rack.code} · ${rack.code}`,
-          }))}
-        />
-      </DrawerSection>
+      {!duringHem ? (
+        <DrawerSection title="Bundles rack">
+          <DrawerPickField
+            id="ilcRack"
+            label="Put bundle on rack"
+            value={rackCode}
+            onChange={setRackCode}
+            searchPlaceholder="Search rack"
+            pickPlaceholder="Pick a rack"
+            options={racks.map((rack) => ({
+              id: rack.id,
+              value: rack.code || rack.barcode || '',
+              label: `${rack.name || rack.code} · ${rack.code}`,
+            }))}
+          />
+        </DrawerSection>
+      ) : null}
       {error ? (
         <p className="mb-3 text-sm text-red-600" role="alert">
           {error}
@@ -127,12 +156,18 @@ export function InlineCheckJobDrawer({
       <div className="grid gap-2">
         <DrawerPrimaryButton
           type="button"
-          icon="ri-inbox-archive-line"
-          disabled={loading || !rackCode}
-          title={rackCode ? 'Save and place this bundle' : 'Pick a rack first'}
+          icon={duringHem ? 'ri-checkbox-circle-line' : 'ri-inbox-archive-line'}
+          disabled={loading || (!duringHem && !rackCode)}
+          title={
+            duringHem
+              ? 'Save inline check log (bundle stays on machine)'
+              : rackCode
+                ? 'Save and place this bundle'
+                : 'Pick a rack first'
+          }
           onClick={() => save().catch(() => undefined)}
         >
-          {loading ? 'Saving…' : 'Save & place on rack'}
+          {loading ? 'Saving…' : duringHem ? 'Save check log' : 'Save & place on rack'}
         </DrawerPrimaryButton>
         <DrawerSecondaryButton disabled={loading} onClick={onClose}>
           Cancel

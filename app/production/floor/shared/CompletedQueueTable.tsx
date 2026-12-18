@@ -51,10 +51,10 @@ const FINAL_QC_GRADE_SHORT: Record<string, string> = {
   long: 'L',
   hemming: 'H',
   sporting: 'S',
-  diving: 'D',
+  viving: 'V',
   rejection: 'R',
 };
-const FINAL_QC_GRADE_ORDER = ['long', 'hemming', 'sporting', 'diving', 'rejection'];
+const FINAL_QC_GRADE_ORDER = ['long', 'hemming', 'sporting', 'viving', 'rejection'];
 
 function formatDefectGrades(grades?: CompletedRow['defectGrades']) {
   if (!grades?.length) return '—';
@@ -201,7 +201,7 @@ export function CompletedQueueTable({
                 <td className={cellClass}>{typeof row.defectQty === 'number' ? row.defectQty : '—'}</td>
               ) : null}
               {showDefectGrades ? (
-                <td className={`${cellClass} font-mono text-[11px] text-gray-800`} title="L long · H hemming · S sporting · D diving · R rejection">
+                <td className={`${cellClass} font-mono text-[11px] text-gray-800`} title="L long · H hemming · S sporting · V viving · R rejection">
                   {formatDefectGrades(row.defectGrades)}
                 </td>
               ) : null}

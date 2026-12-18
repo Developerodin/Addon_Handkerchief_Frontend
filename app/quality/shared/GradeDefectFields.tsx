@@ -3,7 +3,7 @@
 import React from 'react';
 import { fieldClass, labelClass } from './InspectPassFields';
 
-export const FINAL_QC_GRADES = ['long', 'hemming', 'sporting', 'diving', 'rejection'] as const;
+export const FINAL_QC_GRADES = ['long', 'hemming', 'sporting', 'viving', 'rejection'] as const;
 
 export function GradeDefectFields({
   grades,

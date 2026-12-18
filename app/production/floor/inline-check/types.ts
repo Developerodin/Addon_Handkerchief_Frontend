@@ -1,5 +1,8 @@
 import type { CompletedRow } from '../shared/CompletedQueueTable';
 
+/** During hem = on machine before hem put-away; after hem = finished on a rack. */
+export type InlineCheckPhase = 'during-hem' | 'after-hem';
+
 export interface InlineCheckBundle {
   id: string;
   barcode: string;
@@ -11,6 +14,7 @@ export interface InlineCheckBundle {
   process: string;
   checkedGood: boolean;
   status: string;
+  inlinePhase?: InlineCheckPhase;
 }
 
 export interface InlineCheckBoard {
