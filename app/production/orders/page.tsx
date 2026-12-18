@@ -363,14 +363,19 @@ export default function ProductionOrdersPage() {
                     label: 'Actions',
                     align: 'right',
                     render: (row) => (
-                      <div className="flex items-center justify-end gap-1">
+                      <div
+                        className="inline-flex max-w-full flex-wrap items-center justify-end gap-1.5"
+                        role="group"
+                        aria-label={`Actions for ${row.orderNumber || 'order'}`}
+                      >
                         {(row.fabricIssue?.rolls || 0) > 0 ? (
                           <Link
                             href={`/store/fabric-return?orderId=${row.id}`}
-                            className="inline-flex items-center rounded border border-gray-300 bg-white px-2 py-1 text-[10px] font-bold text-gray-800 hover:bg-gray-50"
+                            className="ui-icon-btn ui-icon-btn--labeled inline-flex shrink-0 items-center"
                             aria-label={`Return fabric for ${row.orderNumber || 'order'}`}
                           >
-                            Return
+                            <i className="ri-arrow-go-back-line text-xs" aria-hidden />
+                            <span>Return</span>
                           </Link>
                         ) : null}
                         <UiIconButton

@@ -42,7 +42,7 @@ export function UiIconButton({
   const classes = cn(
     'ui-icon-btn',
     UI_ICON_TONE_CLASS[tone],
-    label ? '!w-auto gap-1 px-2 text-[10px] font-bold' : null,
+    label ? 'ui-icon-btn--labeled' : null,
     className
   );
   const iconEl = (
