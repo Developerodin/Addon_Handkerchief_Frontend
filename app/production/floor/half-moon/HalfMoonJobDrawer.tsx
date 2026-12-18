@@ -110,12 +110,12 @@ export function HalfMoonJobDrawer({
           machineBarcode: machineBarcode.trim(),
         }),
       });
-      setStep('away');
       setDestination('');
       setDialog({
         kind: 'success',
         title: 'Piece is on the table',
-        message: `${barcode} left the rack. Finish the half moon cut, then put this piece on a half moon rack.`,
+        message: `${barcode} left the rack. Finish the cut, then open it from Received to put away on a half moon rack.`,
+        closeJob: true,
       });
       await onChanged();
     } catch (err) {
@@ -278,7 +278,10 @@ export function HalfMoonJobDrawer({
         run().catch(() => undefined);
       }}
       onClose={() => {
-        if (!loading) setDialog(null);
+        if (loading) return;
+        const closeJob = dialog?.kind === 'success' && dialog.closeJob;
+        setDialog(null);
+        if (closeJob) onClose();
       }}
     />
     </>

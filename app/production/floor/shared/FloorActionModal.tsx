@@ -4,7 +4,7 @@ import React, { useEffect, useRef } from 'react';
 
 export type FloorDialog =
   | { kind: 'confirm'; action: 'start' | 'place'; title: string; message: string; confirm: string }
-  | { kind: 'success'; title: string; message: string }
+  | { kind: 'success'; title: string; message: string; closeJob?: boolean }
   | { kind: 'error'; message: string };
 
 /**

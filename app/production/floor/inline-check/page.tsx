@@ -6,7 +6,7 @@ import RequireCrudPermission from '@/shared/components/auth/RequireCrudPermissio
 import { factoryRequest } from '@/shared/services/factoryApi';
 import { InlineCheckCompletedPanel } from './InlineCheckBundleTable';
 import { InlineCheckJobDrawer } from './InlineCheckJobDrawer';
-import { InlineCheckBoard, InlineCheckBundle, InlineCheckMachine } from './types';
+import { InlineCheckBoard, InlineCheckBundle, InlineCheckMachine, InlineCheckPhase } from './types';
 
 const TILES = [
   ['doneToday', 'Logged today', 'border-purple-100 bg-purple-50 text-purple-700'],
@@ -16,7 +16,7 @@ const TILES = [
 const EMPTY_COUNTS = { doneToday: 0, completed: 0 };
 
 /**
- * Inline checking after horizontal hemming. Pick a hemming machine, scan a bundle, confirm, place on rack.
+ * Inline checking during or after horizontal hemming. Pick machine, scan bundle, confirm (place only after hem).
  */
 export default function InlineCheckPage() {
   const [board, setBoard] = useState<InlineCheckBoard>({ results: [], active: [], counts: EMPTY_COUNTS });
@@ -27,6 +27,7 @@ export default function InlineCheckPage() {
   const [error, setError] = useState('');
   const [scan, setScan] = useState('');
   const [job, setJob] = useState<InlineCheckBundle | null>(null);
+  const [jobPhase, setJobPhase] = useState<InlineCheckPhase>('after-hem');
 
   const load = useCallback(async (opts?: { silent?: boolean }) => {
     if (!opts?.silent) setLoading(true);
@@ -70,17 +71,23 @@ export default function InlineCheckPage() {
     setScanLoading(true);
     setError('');
     try {
-      const data = await factoryRequest<{ bundle: InlineCheckBundle; alreadyLogged: boolean }>(
+      const data = await factoryRequest<{ bundle: InlineCheckBundle; alreadyLogged: boolean; phase?: InlineCheckPhase }>(
         `/production/inline-check/lookup?barcode=${encodeURIComponent(trimmed)}&hemMachineBarcode=${encodeURIComponent(selectedMachine.barcode)}`
       );
       if (data.alreadyLogged) {
-        setError('Inline checking is already logged for this bundle on this machine. See Completed below.');
+        setError('Inline checking is already logged for this bundle on this machine for that step. See Completed below.');
         setJob(null);
         return;
       }
+      const phase = data.phase || data.bundle.inlinePhase || 'after-hem';
+      setJobPhase(phase);
       setJob(data.bundle);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'This bundle cannot be inline checked. Scan a hemmed bundle that has not gone to thread cutting yet.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'This bundle cannot be inline checked. Scan a bundle on the hemming machine, or a finished hemmed bundle on a rack.'
+      );
       setJob(null);
     } finally {
       setScanLoading(false);
@@ -147,7 +154,8 @@ export default function InlineCheckPage() {
                 <p className="text-[12px] text-gray-600">No active horizontal hemming machines in catalog.</p>
               )}
               <p className="mt-2 text-[11px] text-gray-500">
-                Tracking only — scan a hemmed bundle barcode below. It does not block thread cutting.
+                Scan a bundle already on that hemming machine (during hem), or a finished hemmed bundle on a rack. During
+                hem only writes a log — finish hemming put-away separately.
               </p>
             </section>
 
@@ -199,7 +207,13 @@ export default function InlineCheckPage() {
           </div>
         </div>
         {job && selectedMachine ? (
-          <InlineCheckJobDrawer bundle={job} hemMachine={selectedMachine} onClose={() => setJob(null)} onChanged={refreshBoard} />
+          <InlineCheckJobDrawer
+            bundle={job}
+            hemMachine={selectedMachine}
+            phase={jobPhase}
+            onClose={() => setJob(null)}
+            onChanged={refreshBoard}
+          />
         ) : null}
       </div>
     </RequireCrudPermission>
