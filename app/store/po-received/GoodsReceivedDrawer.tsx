@@ -79,7 +79,7 @@ export function GoodsReceivedDrawer({
   if (!order) return null;
 
   const save = async () => {
-    const issue = goodsLotsError(lots, order.lines || []);
+    const issue = goodsLotsError(lots);
     if (issue) {
       setError(issue);
       toast.error(issue);

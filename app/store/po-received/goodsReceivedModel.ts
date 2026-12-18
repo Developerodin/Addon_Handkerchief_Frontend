@@ -144,11 +144,9 @@ function draftLines(lot: ReceivedLot): GoodsReceivedLineDraft[] {
 
 /**
  * First problem on the received lots, or an empty string.
- * The same PO item may sit on more than one lot. The metres across those lots cannot pass the ordered quantity.
- * @param lots Received-lot drafts
- * @param lines Purchase order lines, used for the ordered-quantity check
+ * Received qty may exceed ordered qty (extra metres on the shipment are allowed).
  */
-export function goodsLotsError(lots: GoodsReceivedLotDraft[], lines: PurchaseOrderLine[] = []): string {
+export function goodsLotsError(lots: GoodsReceivedLotDraft[]): string {
   if (!lots.length) return 'Add at least one received lot';
   const seen = new Set<string>();
   for (let index = 0; index < lots.length; index += 1) {
@@ -167,15 +165,6 @@ export function goodsLotsError(lots: GoodsReceivedLotDraft[], lines: PurchaseOrd
     if (new Set(picked.map((line) => line.lineId)).size !== picked.length) return `${label}: each PO item can only be selected once`;
     if (picked.some((line) => !(Number(line.receivedQuantity) > 0))) return `${label}: received metres must be greater than 0`;
     if (picked.some((line) => !(Number(line.rolls) > 0))) return `${label}: received rolls must be greater than 0`;
-  }
-  for (const line of lines) {
-    const received = lots.reduce(
-      (sum, lot) => sum + lot.lines.reduce((inner, row) => inner + (row.lineId === line.lineId ? Number(row.receivedQuantity) || 0 : 0), 0),
-      0
-    );
-    if (received > (line.quantity || 0) + 0.0001) {
-      return `${line.fabricName || 'PO item'}: received ${received} m is more than ordered ${line.quantity} m`;
-    }
   }
   return '';
 }

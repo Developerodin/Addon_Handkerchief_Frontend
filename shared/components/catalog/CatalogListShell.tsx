@@ -32,11 +32,14 @@ export interface CatalogListShellProps<T> {
   onExport?: () => void;
   canCreate?: boolean;
   addHref?: string;
+  onAddClick?: () => void;
   addLabel?: string;
   canDelete?: boolean;
   selectedCount?: number;
   onBulkDelete?: () => void;
   extraToolbarActions?: React.ReactNode;
+  /** Rendered at the top of the toolbar (above title / actions). */
+  toolbarHeader?: React.ReactNode;
   /** Rendered inside the toolbar, under the title row. */
   toolbarFooter?: React.ReactNode;
   isLoading?: boolean;
@@ -83,11 +86,13 @@ export function CatalogListShell<T>({
   onExport,
   canCreate,
   addHref,
+  onAddClick,
   addLabel,
   canDelete,
   selectedCount,
   onBulkDelete,
   extraToolbarActions,
+  toolbarHeader,
   toolbarFooter,
   isLoading,
   error,
@@ -125,11 +130,13 @@ export function CatalogListShell<T>({
           onExport={onExport}
           canCreate={canCreate}
           addHref={addHref}
+          onAddClick={onAddClick}
           addLabel={addLabel}
           canDelete={canDelete}
           selectedCount={selectedCount}
           onBulkDelete={onBulkDelete}
           extraActions={extraToolbarActions}
+          header={toolbarHeader}
           footer={toolbarFooter}
         />
         {fileInputRef && onImportChange ? (
@@ -147,6 +154,7 @@ export function CatalogListShell<T>({
             icon={emptyIcon}
             canCreate={canCreate}
             addHref={addHref}
+            onAddClick={onAddClick}
             addLabel={emptyAddLabel || addLabel}
           />
         ) : (

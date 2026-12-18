@@ -9,7 +9,7 @@ import { listProductionRacks, Machine, ProductionRack } from '@/shared/services/
 import { floorEquipmentFilter } from '@/shared/constants/productionFloors';
 import { loadFloorMachines } from '../shared/floorCatalogCache';
 import { FloorActionModal, FloorDialog } from '../shared/FloorActionModal';
-import { NextFloor, PickOrScan, rackDisplay, racksOnFloor } from '../shared/floorStepUi';
+import { NextFloor, PickOrScan, rackDisplay, racksForFloor } from '../shared/floorStepUi';
 import { HalfMoonPiece } from './types';
 
 /**
@@ -52,14 +52,14 @@ export function HalfMoonJobDrawer({
     ])
       .then(([machineRows, rackPage]) => {
         setMachines(machineRows.filter((row) => row.barcode));
-        setRacks((rackPage.results || []).filter((row) => row.stockType === 'pieces'));
+        setRacks(racksForFloor(rackPage.results || [], 'half-moon'));
       })
       .catch((err) => setError(err instanceof Error ? err.message : 'Could not load machines'));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reset only when a different piece is opened
   }, [jobKey]);
 
   if (!piece) return null;
-  const nextRacks = racksOnFloor(racks, 'vertical-hem', 'pieces');
+  const nextRacks = racks;
   const barcode = piece.barcode;
 
   /**
@@ -115,7 +115,7 @@ export function HalfMoonJobDrawer({
       setDialog({
         kind: 'success',
         title: 'Piece is on the table',
-        message: `${barcode} left the rack. Finish the half moon cut, then put this piece on a vertical hemming rack.`,
+        message: `${barcode} left the rack. Finish the half moon cut, then put this piece on a half moon rack.`,
       });
       await onChanged();
     } catch (err) {
@@ -130,14 +130,14 @@ export function HalfMoonJobDrawer({
    */
   const askPlace = () => {
     if (!destination.trim()) {
-      setDialog({ kind: 'error', message: 'Pick or scan a vertical hemming rack first.' });
+      setDialog({ kind: 'error', message: 'Pick or scan a half moon rack first.' });
       return;
     }
     setDialog({
       kind: 'confirm',
       action: 'place',
       title: 'Place this piece?',
-      message: `${barcode} will go on vertical hemming rack ${rackDisplay(nextRacks, destination)}.`,
+      message: `${barcode} will go on half moon rack ${rackDisplay(nextRacks, destination)}.`,
       confirm: 'Place piece',
     });
   };
@@ -205,7 +205,7 @@ export function HalfMoonJobDrawer({
               hint="This floor only. A machine from the previous floor is not filled in."
               value={machineBarcode}
               onChange={setMachineBarcode}
-              options={machines.map((machine) => ({ id: machine.id, value: machine.barcode || '', label: `${machine.name} · ${machine.barcode}` }))}
+              options={machines.map((machine) => ({ id: machine.id, value: machine.barcode || '', label: `${machine.code} · ${machine.barcode}` }))}
             />
             <DrawerPrimaryButton
               disabled={loading || !machineBarcode.trim()}
@@ -225,16 +225,17 @@ export function HalfMoonJobDrawer({
               askPlace();
             }}
           >
-            <DrawerNote>The half moon cut is done. Put this piece on a vertical hemming rack. Confirm before it moves.</DrawerNote>
+            <DrawerNote>The half moon cut is done. Put this piece on a half moon rack (this floor only). Confirm before it moves.</DrawerNote>
             <PickOrScan
               id="halfMoonDestination"
-              label="Vertical hemming rack"
+              label="Half moon rack"
+              hint="This floor only (HM). Racks from other floors are hidden."
               value={destination}
               onChange={setDestination}
-              options={nextRacks.map((rack) => ({ id: rack.id, value: rack.code, label: rack.name }))}
+              options={nextRacks.map((rack) => ({ id: rack.id, value: rack.code, label: rack.code }))}
               empty={
                 <p className="text-sm text-[#6e6e73]">
-                  No vertical hemming racks yet.{' '}
+                  No half moon racks yet.{' '}
                   <Link className="font-semibold text-[rgb(var(--primary))]" href="/catalog/production-racks">
                     Add a rack
                   </Link>
@@ -244,7 +245,7 @@ export function HalfMoonJobDrawer({
             <DrawerPrimaryButton
               icon="ri-inbox-archive-line"
               disabled={loading || !destination.trim()}
-              title={destination.trim() ? 'Confirm placing this piece' : 'Pick or scan a vertical hemming rack first'}
+              title={destination.trim() ? 'Confirm placing this piece' : 'Pick or scan a half moon rack first'}
             >
               Place this piece
             </DrawerPrimaryButton>
@@ -254,7 +255,7 @@ export function HalfMoonJobDrawer({
       {step === 'done' ? (
         <DrawerSection title="Done">
           <div className="grid gap-4">
-            <DrawerNote>This piece is on the vertical hemming rack.</DrawerNote>
+            <DrawerNote>This piece is on the half moon rack. Move it to vertical hemming when ready.</DrawerNote>
             <NextFloor href="/production/floor/vertical-hem" label="Vertical hemming" />
             <DrawerPrimaryButton type="button" icon="ri-check-line" onClick={onClose}>
               Close

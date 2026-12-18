@@ -6,7 +6,7 @@ import { RackPrintItem } from '@/shared/utils/qzRackPrint';
 export function productionRackPrintItem(rack: ProductionRack): RackPrintItem {
   const barcode = (rack.barcode || rack.code || '').trim();
   return {
-    rackCode: rack.name || rack.code,
+    rackCode: rack.code,
     barcode,
     shelf: rack.code || '—',
     floor: productionFloorLabel(rack.floor) || rack.floor || '—',

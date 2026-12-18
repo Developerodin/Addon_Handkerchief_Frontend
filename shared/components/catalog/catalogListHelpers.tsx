@@ -15,6 +15,7 @@ export function buildCatalogTableColumns<T extends { id: string | number; status
   canReplicate?: boolean;
   showStatus?: boolean;
   getEditHref?: (row: T) => string;
+  onEdit?: (row: T) => void;
   onDelete: (id: string) => void;
   onReplicate?: (row: T) => void;
   onPrint?: (row: T) => void;
@@ -41,7 +42,8 @@ export function buildCatalogTableColumns<T extends { id: string | number; status
       render: (row) => (
         <CatalogRowActions
           segment={options.segment}
-          editHref={options.getEditHref?.(row) ?? `${options.basePath}/edit/${row.id}`}
+          editHref={options.onEdit ? undefined : options.getEditHref?.(row) ?? `${options.basePath}/edit/${row.id}`}
+          onEdit={options.onEdit ? () => options.onEdit!(row) : undefined}
           onDelete={() => options.onDelete(String(row.id))}
           onReplicate={options.canReplicate && options.onReplicate ? () => options.onReplicate!(row) : undefined}
           onPrint={options.onPrint ? () => options.onPrint!(row) : undefined}

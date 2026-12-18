@@ -32,10 +32,16 @@ export function groupSameJob<T extends JobRow>(piece: T, queue: T[]): T[] {
 }
 
 /**
+ * Racks that belong to one floor (any stock type).
+ * Stock type is not required — catalog rows are often created with the wrong type.
+ */
+export function racksForFloor(racks: ProductionRack[], floor: string): ProductionRack[] {
+  return racks.filter((rack) => rack.floor === floor);
+}
+
+/**
  * Racks that belong to one floor and one stock type.
- * @param {ProductionRack[]} racks
- * @param {string} floor
- * @param {NonNullable<ProductionRack['stockType']>} stockType
+ * Prefer {@link racksForFloor} on floor consoles so mis-tagged stock types still appear.
  */
 export function racksOnFloor(
   racks: ProductionRack[],

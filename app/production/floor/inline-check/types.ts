@@ -27,7 +27,6 @@ export interface InlineCheckBoard {
 
 export interface InlineCheckMachine {
   id: string;
-  name: string;
   code: string;
   barcode: string;
 }

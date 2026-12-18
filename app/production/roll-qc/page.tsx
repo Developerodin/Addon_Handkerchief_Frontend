@@ -79,7 +79,7 @@ const issuedLabel = (value: string) => {
 };
 
 /**
- * Two screens. Issued rolls lists fabric already issued to an order and article so it can go on a rack. Rolls QC checks a racked roll and takes it off that rack.
+ * Two screens. Issued rolls places fabric on a rack. Rolls QC marks valid (asks for roll-validity rack) or not valid.
  */
 export default function RollQcPage() {
   const [board, setBoard] = useState<RollQcBoard>({ results: [], issued: [], rejected: [], counts: EMPTY_COUNTS });
@@ -123,8 +123,14 @@ export default function RollQcPage() {
 
   useEffect(() => {
     load().catch(() => undefined);
-    listProductionRacks({ page: 1, limit: 200, status: 'active' })
-      .then((page) => setRacks((page.results || []).filter((row) => row.stockType === 'floor-roll')))
+    listProductionRacks({ page: 1, limit: 200, status: 'active', floor: 'roll-validity' })
+      .then((page) =>
+        setRacks(
+          (page.results || []).filter(
+            (row) => row.floor === 'roll-validity' && row.stockType === 'floor-roll',
+          ),
+        ),
+      )
       .catch(() => setRacks([]));
   }, [load]);
 
@@ -139,7 +145,7 @@ export default function RollQcPage() {
       setScreen('qc');
       if (nextTab) setQcTab(nextTab);
     }
-    setDestination('');
+    setDestination(next === 'decide' ? row.productionRackCode || '' : '');
     setRemarks(row.floorQcRemarks || '');
     setDialog(null);
     setError(next === 'decide' && row.floorQcStatus === 'rejected' ? 'That roll is already marked not valid.' : '');
@@ -218,37 +224,37 @@ export default function RollQcPage() {
   };
 
   /**
-   * Asks before QC takes this roll off its rack.
+   * Asks before QC decision. Valid requires a roll-validity rack to place on.
    */
   const askDecide = (action: 'pass' | 'reject') => {
     if (!job) return;
-    if (!job.productionRackCode) {
-      setDialog({ kind: 'error', message: 'Put this roll on a production rack first.' });
+    if (action === 'pass' && !destination.trim()) {
+      setDialog({ kind: 'error', message: 'Pick or scan the rack you are placing this roll on.' });
       return;
     }
     const label = job.rollCode || job.rollBarcode;
-    const rackLabel = rackDisplay(racks, job.productionRackCode);
+    const rackLabel = rackDisplay(racks, destination || job.productionRackCode);
     setDialog({
       kind: 'confirm',
       action: 'start',
       title: action === 'pass' ? 'Mark this roll valid?' : 'Mark this roll not valid?',
       message: action === 'pass'
-        ? `${label} will leave rack ${rackLabel} for vertical cutting.`
-        : `${label} will leave rack ${rackLabel}. It will not go into production.`,
+        ? `${label} will be marked valid and placed on ${rackLabel}.`
+        : `${label} will be marked not valid. It will not go into production.`,
       confirm: action === 'pass' ? 'Valid' : 'Not valid',
     });
     setPendingDecision(action);
   };
 
   /**
-   * Saves a pass or a reject and refreshes the queue.
+   * Saves a pass (with rack) or reject and refreshes the queue.
    */
   const decide = async (action: 'pass' | 'reject') => {
     if (!job) return;
     setSaving(action);
     setError('');
     const label = job.rollCode || job.rollBarcode;
-    const rackLabel = rackDisplay(racks, job.productionRackCode);
+    const rackLabel = rackDisplay(racks, destination);
     try {
       await factoryRequest(`/production/roll-qc/${action}`, {
         method: 'POST',
@@ -256,17 +262,19 @@ export default function RollQcPage() {
           orderId: job.orderId,
           rollBarcode: job.rollBarcode,
           remarks: remarks.trim(),
+          ...(action === 'pass' ? { rackCode: destination.trim() } : {}),
         }),
       });
       setJob(null);
       setRemarks('');
+      setDestination('');
       setScan('');
       setDialog({
         kind: 'success',
-        title: action === 'pass' ? 'Roll left the rack' : 'Roll is not valid',
+        title: action === 'pass' ? 'Roll is valid' : 'Roll is not valid',
         message: action === 'pass'
-          ? `${label} left ${rackLabel}. It can go to vertical cutting.`
-          : `${label} left ${rackLabel}.`,
+          ? `${label} is on ${rackLabel}. It can go to vertical cutting.`
+          : `${label} is marked not valid.`,
       });
       await load();
     } catch (err) {
@@ -346,7 +354,7 @@ export default function RollQcPage() {
               hint={
                 screen === 'issued'
                   ? 'These rolls are already issued to an order and article. Scan one, then a production rack, to put it away.'
-                  : 'Rolls QC is separate. Scan a roll that is already on a production rack. Valid sends it to vertical cutting and takes it off the rack.'
+                  : 'Scan a roll on a production rack. Mark Valid and pick the roll-validity rack you are placing it on.'
               }
               value={scan}
               onChange={(value) => {
@@ -371,16 +379,17 @@ export default function RollQcPage() {
                   <PickOrScan
                     id="rollRack"
                     label="Production rack"
-                    hint="Floor roll racks only. Scan the rack barcode or pick it."
+                    hint="Roll validity racks only (RQV). Scan the rack barcode or pick it."
                     value={destination}
                     onChange={setDestination}
-                    options={racks.map((rack) => ({ id: rack.id, value: rack.code, label: rack.name }))}
+                    options={racks.map((rack) => ({ id: rack.id, value: rack.code, label: rack.code }))}
                     empty={
                       <p className="text-[12px] text-gray-600">
-                        No floor roll racks yet.{' '}
+                        No roll-validity racks yet.{' '}
                         <Link className="font-bold text-purple-600" href="/catalog/production-racks">
                           Add a rack
-                        </Link>
+                        </Link>{' '}
+                        for floor Roll validity (RQV).
                       </p>
                     }
                   />
@@ -402,6 +411,25 @@ export default function RollQcPage() {
             {screen === 'qc' && job && mode === 'decide' ? (
               <section className="mb-4 rounded border border-gray-200 bg-gray-50 p-3" aria-label="Roll decision">
                 <RollFacts roll={job} rack={job.productionRackCode ? rackDisplay(racks, job.productionRackCode) : ''} />
+                <div className="mb-3">
+                  <PickOrScan
+                    id="rollQcRack"
+                    label="Place on rack"
+                    hint="Roll validity floor racks. Required when marking Valid."
+                    value={destination}
+                    onChange={setDestination}
+                    options={racks.map((rack) => ({ id: rack.id, value: rack.code, label: rack.code }))}
+                    empty={
+                      <p className="text-[12px] text-gray-600">
+                        No roll-validity racks yet.{' '}
+                        <Link className="font-bold text-purple-600" href="/catalog/production-racks">
+                          Add a rack
+                        </Link>{' '}
+                        for floor Roll validity (RQV).
+                      </p>
+                    }
+                  />
+                </div>
                 <label className="mb-1 block text-[11px] font-bold text-[#495057]" htmlFor="rollQcRemarks">
                   Remarks
                 </label>
@@ -417,8 +445,8 @@ export default function RollQcPage() {
                   <button
                     type="button"
                     className="rounded bg-purple-600 px-3 py-1.5 text-[11px] font-bold text-white disabled:opacity-60"
-                    disabled={Boolean(saving) || job.floorQcStatus === 'rejected' || !job.productionRackCode}
-                    title={job.productionRackCode ? 'Pick this roll off the rack and mark it valid' : 'Put this roll on a production rack first'}
+                    disabled={Boolean(saving) || job.floorQcStatus === 'rejected' || !destination.trim()}
+                    title={destination.trim() ? 'Mark valid and place on this rack' : 'Pick a rack first'}
                     onClick={() => askDecide('pass')}
                   >
                     {saving === 'pass' ? 'Saving…' : 'Valid'}
@@ -426,8 +454,8 @@ export default function RollQcPage() {
                   <button
                     type="button"
                     className="rounded border border-red-200 bg-white px-3 py-1.5 text-[11px] font-bold text-red-700 disabled:opacity-60"
-                    disabled={Boolean(saving) || job.floorQcStatus === 'rejected' || !job.productionRackCode}
-                    title={job.productionRackCode ? 'Pick this roll off the rack and mark it not valid' : 'Put this roll on a production rack first'}
+                    disabled={Boolean(saving) || job.floorQcStatus === 'rejected'}
+                    title="Mark this roll not valid"
                     onClick={() => askDecide('reject')}
                   >
                     {saving === 'reject' ? 'Saving…' : 'Not valid'}
@@ -438,6 +466,7 @@ export default function RollQcPage() {
                     onClick={() => {
                       setJob(null);
                       setRemarks('');
+                      setDestination('');
                     }}
                   >
                     Close

@@ -18,7 +18,6 @@ export const FLOOR_STAGES: FloorStage[] = [
   { slug: 'embroidery', label: 'Embroidery', stage: 'embroidery' },
   { slug: 'embroidery-thread-cut', label: 'Thread cutting after embroidery', stage: 'embroidery-thread-cut' },
   { slug: 'sticker', label: 'Sticker', stage: 'sticker' },
-  { slug: 'iron-after', label: 'Ironing after route', stage: 'iron-after' },
 ];
 
 /**

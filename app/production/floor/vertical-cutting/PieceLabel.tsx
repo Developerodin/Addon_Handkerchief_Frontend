@@ -25,7 +25,7 @@ function loadJsBarcode(): Promise<JsBarcodeFn> {
 }
 
 /**
- * One scannable piece barcode. The text under the bars is the same value the scanner reads.
+ * Compact on-screen barcode preview (not the printed sticker size).
  */
 function PieceBarcode({ value }: { value: string }) {
   const ref = useRef<SVGSVGElement>(null);
@@ -40,16 +40,19 @@ function PieceBarcode({ value }: { value: string }) {
         const svg = ref.current;
         draw(svg, value, {
           format: 'CODE128',
-          width: 1.2,
-          height: 36,
+          width: 1,
+          height: 28,
           displayValue: true,
-          fontSize: 12,
+          fontSize: 9,
           margin: 0,
           text: value,
-          textMargin: 2,
+          textMargin: 1,
         });
-        svg.setAttribute('preserveAspectRatio', 'xMinYMin meet');
+        svg.removeAttribute('width');
+        svg.removeAttribute('height');
+        svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
         svg.style.width = '100%';
+        svg.style.maxWidth = '160px';
         svg.style.height = 'auto';
       })
       .catch(() => undefined);
@@ -58,7 +61,14 @@ function PieceBarcode({ value }: { value: string }) {
     };
   }, [value]);
 
-  return <svg ref={ref} className="block h-auto w-full" role="img" aria-label={`Barcode ${value}`} />;
+  return (
+    <svg
+      ref={ref}
+      className="mx-auto block h-auto max-h-12 w-full max-w-[160px]"
+      role="img"
+      aria-label={`Barcode ${value}`}
+    />
+  );
 }
 
 /**
@@ -73,7 +83,7 @@ export function piecePrintItem(piece: CutPieceRow, orderNumber: string, rollBarc
 }
 
 /**
- * Printable piece barcodes for one vertical cut.
+ * Compact piece barcode previews for the vertical-cut drawer.
  */
 export function PieceLabel({
   pieces,
@@ -88,25 +98,38 @@ export function PieceLabel({
 }) {
   if (!pieces.length) return null;
   return (
-    <section id="piece-labels" aria-label="Piece labels" className="grid gap-2">
+    <section id="piece-labels" aria-label="Piece labels" className="grid grid-cols-2 gap-2">
       {pieces.map((piece) => (
-        <article key={piece.barcode} className="rounded border border-gray-200 bg-white p-[10px]">
-          <div className="flex items-start justify-between gap-2">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Piece</p>
-            <button
-              type="button"
-              className="inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-[11px] font-bold text-white"
-              aria-label={`Print barcode ${piece.barcode}`}
-              onClick={() => onPrint(piece)}
+        <article
+          key={piece.barcode}
+          className="flex flex-col gap-1 rounded-lg border border-[#e5e5ea] bg-[#fafafa] p-2"
+        >
+          <div className="flex items-center justify-between gap-1">
+            <p className="text-[9px] font-bold uppercase tracking-wider text-[#8e8e93]">Piece</p>
+            <span
+              className={`text-[9px] font-semibold uppercase ${
+                piece.status === 'on-rack' ? 'text-emerald-700' : 'text-amber-700'
+              }`}
             >
-              <i className="ri-barcode-line" aria-hidden /> Print
-            </button>
+              {piece.status === 'on-rack' ? 'On rack' : 'Waiting'}
+            </span>
           </div>
           <PieceBarcode value={piece.barcode} />
-          <p className="mt-1 text-[12px] text-gray-600">
-            {orderNumber || 'Order'} · roll {rollBarcode}
+          <p className="truncate font-mono text-[10px] font-semibold text-[#1d1d1f]" title={piece.barcode}>
+            {piece.barcode}
           </p>
-          <p className="text-[11px] font-medium text-gray-500">{piece.status === 'on-rack' ? 'On rack' : 'Cut'}</p>
+          <p className="truncate text-[9px] text-[#6e6e73]" title={`${orderNumber || 'Order'} · ${rollBarcode}`}>
+            {orderNumber || 'Order'} · {rollBarcode.slice(0, 8)}
+          </p>
+          <button
+            type="button"
+            className="mt-auto inline-flex w-full items-center justify-center gap-1 rounded-md border border-[#e5e5ea] bg-white px-2 py-1 text-[10px] font-semibold text-[#1d1d1f] hover:bg-[#f5f5f7]"
+            aria-label={`Print barcode ${piece.barcode}`}
+            onClick={() => onPrint(piece)}
+          >
+            <i className="ri-printer-line text-xs" aria-hidden />
+            Print
+          </button>
         </article>
       ))}
     </section>

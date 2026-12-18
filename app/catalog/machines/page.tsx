@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { toast, Toaster } from 'react-hot-toast';
 import * as XLSX from 'xlsx';
 import { useCatalogCrud } from '@/shared/hooks/useCatalogCrud';
@@ -9,7 +10,6 @@ import CatalogListShell from '@/shared/components/catalog/CatalogListShell';
 import { buildCatalogTableColumns, catalogHelpBlock } from '@/shared/components/catalog/catalogListHelpers';
 import { UiTableColumn } from '@/shared/components/ui';
 import {
-  EQUIPMENT_ROLE_OPTIONS,
   PRODUCTION_FLOOR_OPTIONS,
   productionFloorLabel,
 } from '@/shared/constants/productionFloors';
@@ -25,10 +25,15 @@ import {
 import { MachinePrintItem } from '@/shared/utils/qzMachinePrint';
 import { MachinePrintSettingsModal } from './MachinePrintSettingsModal';
 
+type EquipmentTab = 'machine' | 'table';
+
+/**
+ * Builds a print row from catalog equipment (code is the label).
+ */
 function machinePrintItem(machine: Machine): MachinePrintItem {
   const barcode = (machine.barcode || machine.id || '').trim();
   return {
-    name: machine.name,
+    name: machine.code,
     barcode,
     floorLabel: productionFloorLabel(machine.floor) || machine.floor || '—',
   };
@@ -36,11 +41,8 @@ function machinePrintItem(machine: Machine): MachinePrintItem {
 
 interface ExcelRow {
   'ID'?: string;
-  'Name'?: string;
   'Code'?: string;
-  'Machine Type'?: string;
   'Make/Model'?: string;
-  'Department'?: string;
   'Floor'?: string;
   'Capacity Per Shift'?: string | number;
   'Maintenance Interval Months'?: string | number;
@@ -51,12 +53,18 @@ interface ExcelRow {
   'Status'?: string;
 }
 
-const excelColWidths = [
-  { wch: 24 }, { wch: 22 }, { wch: 12 }, { wch: 18 }, { wch: 18 },
-  { wch: 14 }, { wch: 10 }, { wch: 16 }, { wch: 22 }, { wch: 18 },
-  { wch: 18 }, { wch: 28 }, { wch: 24 }, { wch: 10 },
+const machineExcelColWidths = [
+  { wch: 24 }, { wch: 14 }, { wch: 18 }, { wch: 18 }, { wch: 16 },
+  { wch: 22 }, { wch: 18 }, { wch: 18 }, { wch: 28 }, { wch: 24 }, { wch: 10 },
 ];
 
+const tableExcelColWidths = [
+  { wch: 24 }, { wch: 14 }, { wch: 18 }, { wch: 16 }, { wch: 24 }, { wch: 10 },
+];
+
+/**
+ * Resolves supervisor email for Excel export.
+ */
 const getSupervisorEmail = (machine: Machine, userEmailById: Map<string, string>): string => {
   const ref = machine.assignedSupervisor;
   if (!ref) return '';
@@ -65,47 +73,71 @@ const getSupervisorEmail = (machine: Machine, userEmailById: Map<string, string>
   return '';
 };
 
+/**
+ * Formats an ISO date as YYYY-MM-DD for Excel.
+ */
 const formatDate = (value?: string | null): string => {
   if (!value) return '';
   return value.split('T')[0];
 };
 
-const toExportRow = (machine: Machine, userEmailById: Map<string, string>) => ({
-  'ID': machine.id,
-  'Name': machine.name,
-  'Code': machine.code || '',
-  'Machine Type': machine.machineType || '',
-  'Make/Model': machine.makeModel || '',
-  'Department': machine.department || '',
-  'Floor': machine.floor || '',
-  'Capacity Per Shift': machine.capacityPerShift ?? '',
-  'Maintenance Interval Months': machine.maintenanceIntervalMonths ?? '',
-  'Last Maintenance Date': formatDate(machine.lastMaintenanceDate),
-  'Next Maintenance Date': formatDate(machine.nextMaintenanceDate),
-  'Maintenance Notes': machine.maintenanceNotes || '',
-  'Supervisor Email': getSupervisorEmail(machine, userEmailById),
-  'Status': machine.status || 'active',
-});
+/**
+ * Maps equipment to an export row for the active tab.
+ */
+const toExportRow = (
+  machine: Machine,
+  userEmailById: Map<string, string>,
+  tab: EquipmentTab,
+) => {
+  const base = {
+    'ID': machine.id,
+    'Code': machine.code || '',
+    'Floor': machine.floor || '',
+    'Capacity Per Shift': machine.capacityPerShift ?? '',
+    'Supervisor Email': getSupervisorEmail(machine, userEmailById),
+    'Status': machine.status || 'active',
+  };
+  if (tab === 'table') return base;
+  return {
+    ...base,
+    'Make/Model': machine.makeModel || '',
+    'Maintenance Interval Months': machine.maintenanceIntervalMonths ?? '',
+    'Last Maintenance Date': formatDate(machine.lastMaintenanceDate),
+    'Next Maintenance Date': formatDate(machine.nextMaintenanceDate),
+    'Maintenance Notes': machine.maintenanceNotes || '',
+  };
+};
 
 const dataColumns: UiTableColumn<Machine>[] = [
-  { key: 'name', label: 'Name', render: (row) => <span className="font-bold text-gray-900">{row.name}</span> },
-  { key: 'code', label: 'Code', render: (row) => row.code || '—' },
+  { key: 'code', label: 'Code', render: (row) => <span className="font-bold text-gray-900">{row.code || '—'}</span> },
   { key: 'floor', label: 'Floor', render: (row) => productionFloorLabel(row.floor) || '—' },
   {
-    key: 'equipmentRole',
-    label: 'Equipment',
-    render: (row) => (row.equipmentRole === 'table' ? 'Table' : row.equipmentRole === 'machine' ? 'Machine' : '—'),
+    key: 'capacityPerShift',
+    label: 'Capacity / shift',
+    render: (row) => (row.capacityPerShift != null ? String(row.capacityPerShift) : '—'),
   },
   { key: 'supervisor', label: 'Supervisor', render: (row) => getUserDisplay(row.assignedSupervisor) },
 ];
 
+/**
+ * Reads `?tab=` from the URL; defaults to machine.
+ */
+function tabFromSearch(raw: string | null): EquipmentTab {
+  return raw === 'table' ? 'table' : 'machine';
+}
+
 export default function MachinesPage() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const activeTab = tabFromSearch(searchParams.get('tab'));
   const { canCreate, canUpdate, canDelete, canImport, guardDelete } = useCatalogCrud('machines');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [printQueue, setPrintQueue] = useState<MachinePrintItem[] | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [filterFloor, setFilterFloor] = useState('');
-  const [filterEquipment, setFilterEquipment] = useState<'machine' | 'table' | ''>('');
+
+  const entityLabel = activeTab === 'table' ? 'Table' : 'Machine';
+  const entityPlural = activeTab === 'table' ? 'Tables' : 'Machines';
 
   const fetchMachines = useCallback(
     async (params: { page: number; limit: number; search: string }) => {
@@ -113,8 +145,8 @@ export default function MachinesPage() {
         page: params.page,
         limit: params.limit,
         search: params.search,
+        equipmentRole: activeTab,
         ...(filterFloor ? { floor: filterFloor } : {}),
-        ...(filterEquipment ? { equipmentRole: filterEquipment } : {}),
       });
       return {
         results: data.results,
@@ -122,25 +154,33 @@ export default function MachinesPage() {
         totalResults: data.totalResults,
       };
     },
-    [filterFloor, filterEquipment],
+    [filterFloor, activeTab],
   );
 
   const list = useCatalogListState<Machine>({
     fetchFn: fetchMachines,
-    errorMessage: 'Failed to fetch machines',
+    errorMessage: `Failed to fetch ${entityPlural.toLowerCase()}`,
   });
 
   useEffect(() => {
     list.setCurrentPage(1);
     list.clearSelection();
-  }, [filterFloor, filterEquipment]);
+  }, [filterFloor, activeTab]);
 
-  const hasActiveFilters = Boolean(filterFloor || filterEquipment);
+  const hasActiveFilters = Boolean(filterFloor);
 
   const clearFilters = () => {
     setFilterFloor('');
-    setFilterEquipment('');
     list.setCurrentPage(1);
+  };
+
+  /**
+   * Switches Machine / Table tab and syncs the URL.
+   */
+  const setActiveTab = (tab: EquipmentTab) => {
+    const next = new URLSearchParams(searchParams.toString());
+    next.set('tab', tab);
+    router.replace(`/catalog/machines?${next.toString()}`);
   };
 
   const filterFieldClass =
@@ -148,20 +188,20 @@ export default function MachinesPage() {
 
   const handleDelete = async (id: string) => {
     if (!guardDelete()) return;
-    if (!window.confirm('Are you sure you want to delete this machine?')) return;
+    if (!window.confirm(`Are you sure you want to delete this ${entityLabel.toLowerCase()}?`)) return;
     try {
       await deleteMachine(id);
       list.setRows((prev) => prev.filter((m) => m.id !== id));
       list.setSelectedIds((prev) => prev.filter((x) => x !== id));
-      toast.success('Machine deleted successfully');
+      toast.success(`${entityLabel} deleted successfully`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to delete machine');
+      toast.error(err instanceof Error ? err.message : `Failed to delete ${entityLabel.toLowerCase()}`);
     }
   };
 
   const handleDeleteSelected = async () => {
     if (!guardDelete() || list.selectedIds.length === 0) return;
-    if (!window.confirm(`Are you sure you want to delete ${list.selectedIds.length} selected machine(s)?`)) return;
+    if (!window.confirm(`Are you sure you want to delete ${list.selectedIds.length} selected ${entityLabel.toLowerCase()}(s)?`)) return;
     try {
       let hasError = false;
       const results = await Promise.all(
@@ -178,52 +218,70 @@ export default function MachinesPage() {
       const successful = results.filter((id): id is string => id !== null);
       list.setRows((prev) => prev.filter((m) => !successful.includes(m.id)));
       list.clearSelection();
-      if (hasError) toast.error('Some machines could not be deleted');
-      else toast.success('Selected machines deleted successfully');
+      if (hasError) toast.error(`Some ${entityPlural.toLowerCase()} could not be deleted`);
+      else toast.success(`Selected ${entityPlural.toLowerCase()} deleted successfully`);
     } catch {
-      toast.error('Failed to delete some machines');
+      toast.error(`Failed to delete some ${entityPlural.toLowerCase()}`);
     }
   };
 
   const handleExportTemplate = () => {
     try {
-      const sampleData = [
-        {
-          'Name': 'Cutting Table A1',
-          'Code': 'CUT-A1',
-          'Machine Type': 'cutting',
-          'Make/Model': 'Eastman Eagle 6350',
-          'Department': 'cutting',
-          'Floor': '1',
-          'Capacity Per Shift': 5000,
-          'Maintenance Interval Months': 6,
-          'Last Maintenance Date': '2025-01-15',
-          'Next Maintenance Date': '2025-07-15',
-          'Maintenance Notes': 'Blade replacement due Q3',
-          'Supervisor Email': 'supervisor@example.com',
-          'Status': 'active',
-        },
-        {
-          'Name': 'Vertical Hemming Unit 3',
-          'Code': 'VHM-03',
-          'Machine Type': 'vertical-hemming',
-          'Make/Model': 'Juki MO-6816S',
-          'Department': 'hemming',
-          'Floor': '2',
-          'Capacity Per Shift': 8000,
-          'Maintenance Interval Months': 3,
-          'Last Maintenance Date': '2025-02-01',
-          'Next Maintenance Date': '2025-05-01',
-          'Maintenance Notes': '',
-          'Supervisor Email': '',
-          'Status': 'active',
-        },
-      ];
-      const ws = XLSX.utils.json_to_sheet(sampleData);
-      ws['!cols'] = excelColWidths;
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'Machine Template');
-      XLSX.writeFile(wb, 'machine_import_template.xlsx');
+      if (activeTab === 'table') {
+        const sampleData = [
+          {
+            'Code': 'VTC-TBL-01',
+            'Floor': 'vertical-cut',
+            'Capacity Per Shift': 3000,
+            'Supervisor Email': 'supervisor@example.com',
+            'Status': 'active',
+          },
+          {
+            'Code': 'SEL-TBL-01',
+            'Floor': 'selvage',
+            'Capacity Per Shift': 2500,
+            'Supervisor Email': '',
+            'Status': 'active',
+          },
+        ];
+        const ws = XLSX.utils.json_to_sheet(sampleData);
+        ws['!cols'] = tableExcelColWidths;
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'Table Template');
+        XLSX.writeFile(wb, 'table_import_template.xlsx');
+      } else {
+        const sampleData = [
+          {
+            'Code': 'VTC-MCH-01',
+            'Make/Model': 'Eastman Eagle 6350',
+            'Floor': 'vertical-cut',
+            'Capacity Per Shift': 5000,
+            'Maintenance Interval Months': 6,
+            'Last Maintenance Date': '2025-01-15',
+            'Next Maintenance Date': '2025-07-15',
+            'Maintenance Notes': 'Blade replacement due Q3',
+            'Supervisor Email': 'supervisor@example.com',
+            'Status': 'active',
+          },
+          {
+            'Code': 'VH-MCH-01',
+            'Make/Model': 'Juki MO-6816S',
+            'Floor': 'vertical-hem',
+            'Capacity Per Shift': 8000,
+            'Maintenance Interval Months': 3,
+            'Last Maintenance Date': '2025-02-01',
+            'Next Maintenance Date': '2025-05-01',
+            'Maintenance Notes': '',
+            'Supervisor Email': '',
+            'Status': 'active',
+          },
+        ];
+        const ws = XLSX.utils.json_to_sheet(sampleData);
+        ws['!cols'] = machineExcelColWidths;
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'Machine Template');
+        XLSX.writeFile(wb, 'machine_import_template.xlsx');
+      }
       toast.success('Template downloaded successfully');
     } catch (err) {
       console.error('Error creating template:', err);
@@ -248,22 +306,25 @@ export default function MachinesPage() {
   const handleExport = async () => {
     try {
       const [data, userEmailById] = await Promise.all([
-        listMachines({ page: 1, limit: 100000 }),
+        listMachines({ page: 1, limit: 100000, equipmentRole: activeTab }),
         buildUserEmailMap(),
       ]);
-      const exportData = data.results.map((m) => toExportRow(m, userEmailById));
+      const exportData = data.results.map((m) => toExportRow(m, userEmailById, activeTab));
       const ws = XLSX.utils.json_to_sheet(exportData);
-      ws['!cols'] = excelColWidths;
+      ws['!cols'] = activeTab === 'table' ? tableExcelColWidths : machineExcelColWidths;
       const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'Machines');
-      XLSX.writeFile(wb, `machines_${new Date().toISOString().split('T')[0]}.xlsx`);
-      toast.success('Machines exported successfully');
+      XLSX.utils.book_append_sheet(wb, ws, entityPlural);
+      XLSX.writeFile(wb, `${activeTab}s_${new Date().toISOString().split('T')[0]}.xlsx`);
+      toast.success(`${entityPlural} exported successfully`);
     } catch (err) {
-      console.error('Error exporting machines:', err);
-      toast.error('Failed to export machines');
+      console.error('Error exporting equipment:', err);
+      toast.error(`Failed to export ${entityPlural.toLowerCase()}`);
     }
   };
 
+  /**
+   * Finds a user id by email (case-insensitive).
+   */
   const resolveSupervisorByEmail = (email: string, users: User[]): string | undefined => {
     const trimmed = email.trim().toLowerCase();
     if (!trimmed) return undefined;
@@ -275,7 +336,7 @@ export default function MachinesPage() {
     const file = e.target.files?.[0];
     if (!file) return;
     list.setImportProgress(0);
-    const loadingToast = toast.loading('Importing machines...');
+    const loadingToast = toast.loading(`Importing ${entityPlural.toLowerCase()}...`);
     try {
       const reader = new FileReader();
       reader.onload = async (ev) => {
@@ -296,41 +357,56 @@ export default function MachinesPage() {
           for (let i = 0; i < jsonData.length; i++) {
             const row = jsonData[i];
             try {
-              const name = (row['Name'] || '').toString().trim();
-              if (!name) throw new Error('Missing required field: Name');
+              const code = (row['Code'] || '').toString().trim();
+              if (!code) throw new Error('Missing required field: Code');
+
+              const capacityRaw = row['Capacity Per Shift'];
+              const capacityPerShift = capacityRaw !== undefined && capacityRaw !== ''
+                ? parseInt(String(capacityRaw), 10)
+                : undefined;
+
+              if (activeTab === 'table') {
+                if (capacityPerShift === undefined || isNaN(capacityPerShift) || capacityPerShift < 0) {
+                  throw new Error('Capacity Per Shift is required for tables');
+                }
+              }
 
               const supervisorEmail = (row['Supervisor Email'] || '').toString().trim();
               const assignedSupervisor = resolveSupervisorByEmail(supervisorEmail, users);
-
-              const capacityRaw = row['Capacity Per Shift'];
               const intervalRaw = row['Maintenance Interval Months'];
 
-              const payload = {
-                name,
-                code: (row['Code'] || '').toString().trim(),
-                machineType: (row['Machine Type'] || '').toString().trim().toLowerCase(),
-                makeModel: (row['Make/Model'] || '').toString().trim(),
-                department: (row['Department'] || '').toString().trim().toLowerCase(),
+              const payload: Partial<Machine> = {
+                code,
                 floor: (row['Floor'] || '').toString().trim(),
-                capacityPerShift: capacityRaw !== undefined && capacityRaw !== ''
-                  ? parseInt(String(capacityRaw), 10) || 0
+                equipmentRole: activeTab,
+                capacityPerShift: capacityPerShift !== undefined && !isNaN(capacityPerShift)
+                  ? capacityPerShift
                   : undefined,
-                maintenanceIntervalMonths: intervalRaw !== undefined && intervalRaw !== ''
-                  ? parseInt(String(intervalRaw), 10) || 0
-                  : undefined,
-                lastMaintenanceDate: (row['Last Maintenance Date'] || '').toString().trim() || null,
-                nextMaintenanceDate: (row['Next Maintenance Date'] || '').toString().trim() || null,
-                maintenanceNotes: (row['Maintenance Notes'] || '').toString().trim(),
                 assignedSupervisor: assignedSupervisor || null,
                 status: (row['Status']?.toString()?.toLowerCase() === 'inactive' ? 'inactive' : 'active') as
                   | 'active'
                   | 'inactive',
               };
 
+              if (activeTab === 'machine') {
+                payload.makeModel = (row['Make/Model'] || '').toString().trim();
+                payload.maintenanceIntervalMonths = intervalRaw !== undefined && intervalRaw !== ''
+                  ? parseInt(String(intervalRaw), 10) || 0
+                  : undefined;
+                payload.lastMaintenanceDate = (row['Last Maintenance Date'] || '').toString().trim() || null;
+                payload.nextMaintenanceDate = (row['Next Maintenance Date'] || '').toString().trim() || null;
+                payload.maintenanceNotes = (row['Maintenance Notes'] || '').toString().trim();
+              } else {
+                payload.makeModel = '';
+                payload.maintenanceNotes = '';
+                payload.lastMaintenanceDate = null;
+                payload.nextMaintenanceDate = null;
+              }
+
               let machineId = row['ID']?.toString().trim();
               if (!machineId) {
                 const found = allMachines.find(
-                  (m) => m.name.trim().toLowerCase() === name.toLowerCase()
+                  (m) => m.code.trim().toLowerCase() === code.toLowerCase()
                 );
                 if (found) machineId = found.id;
               }
@@ -347,8 +423,8 @@ export default function MachinesPage() {
           if (fileInputRef.current) fileInputRef.current.value = '';
           list.setImportProgress(null);
           toast.dismiss(loadingToast);
-          if (successCount > 0) toast.success(`Successfully imported/updated ${successCount} machines`);
-          if (errorCount > 0) toast.error(`Failed to import/update ${errorCount} machines`);
+          if (successCount > 0) toast.success(`Successfully imported/updated ${successCount} ${entityPlural.toLowerCase()}`);
+          if (errorCount > 0) toast.error(`Failed to import/update ${errorCount} ${entityPlural.toLowerCase()}`);
           list.refresh();
         } catch {
           list.setImportProgress(null);
@@ -358,7 +434,7 @@ export default function MachinesPage() {
       reader.readAsArrayBuffer(file);
     } catch {
       list.setImportProgress(null);
-      toast.error('Failed to import machines', { id: loadingToast });
+      toast.error(`Failed to import ${entityPlural.toLowerCase()}`, { id: loadingToast });
     }
   };
 
@@ -367,7 +443,7 @@ export default function MachinesPage() {
       .map(machinePrintItem)
       .filter((row) => row.barcode);
     if (!rows.length) {
-      toast.error('No barcode to print. Save the machine so it gets a scan id.');
+      toast.error('No barcode to print. Save the equipment so it gets a scan id.');
       return;
     }
     setPrintQueue(rows);
@@ -378,7 +454,7 @@ export default function MachinesPage() {
       ? list.rows.filter((row) => list.selectedIds.includes(row.id))
       : list.rows;
     if (!selected.length) {
-      toast.error('No machines on this page to print');
+      toast.error(`No ${entityPlural.toLowerCase()} on this page to print`);
       return;
     }
     openPrint(selected);
@@ -393,6 +469,40 @@ export default function MachinesPage() {
     onDelete: handleDelete,
     onPrint: (row) => openPrint([row]),
   });
+
+  const tabBar = useMemo(
+    () => (
+      <div
+        className="flex w-full flex-wrap items-center gap-1 border-b border-gray-100 pb-3"
+        role="tablist"
+        aria-label="Equipment type"
+      >
+        {([
+          { id: 'machine' as const, label: 'Machine' },
+          { id: 'table' as const, label: 'Table' },
+        ]).map((tab) => {
+          const selected = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              className={`rounded-md px-3.5 py-1.5 text-[12px] font-bold transition-colors ${
+                selected
+                  ? 'bg-primary text-white'
+                  : 'border border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
+              }`}
+              onClick={() => setActiveTab(tab.id)}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+    ),
+    [activeTab, searchParams],
+  );
 
   return (
     <>
@@ -410,11 +520,11 @@ export default function MachinesPage() {
         }}
         helpContent={catalogHelpBlock(
           'Machines & Configuration',
-          'Manage production machines — floor, equipment type, capacity, maintenance, and supervisors.',
+          'Manage production machines and tables — floor, capacity, maintenance (machines), and supervisors.',
           [
-            'Search, paginate, and export machines',
-            'Import via Excel (upsert by ID or name)',
-            'Add, edit, or delete machines',
+            'Switch Machine / Table tabs to filter by equipment type',
+            'Import via Excel (upsert by ID or code) — template matches the active tab',
+            'Add, edit, or delete equipment',
           ]
         )}
         canImport={canImport}
@@ -425,8 +535,9 @@ export default function MachinesPage() {
         onExportTemplate={handleExportTemplate}
         onExport={handleExport}
         canCreate={canCreate}
-        addHref="/catalog/machines/add"
-        addLabel="Add Machine"
+        addHref={`/catalog/machines/add?role=${activeTab}`}
+        addLabel="Add Equipment"
+        toolbarHeader={tabBar}
         extraToolbarActions={(
           <>
             <button
@@ -437,7 +548,7 @@ export default function MachinesPage() {
                   : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
               }`}
               aria-expanded={filtersOpen}
-              aria-label="Filter machines"
+              aria-label="Filter by floor"
               onClick={() => setFiltersOpen((open) => !open)}
             >
               <i className="ri-filter-3-line" aria-hidden />
@@ -447,7 +558,7 @@ export default function MachinesPage() {
             <button
               type="button"
               className="inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1.5 text-[11px] font-bold text-white"
-              aria-label="Print machine barcodes"
+              aria-label={`Print ${entityLabel.toLowerCase()} barcodes`}
               onClick={openBulkPrint}
             >
               <i className="ri-barcode-line" aria-hidden />
@@ -468,24 +579,6 @@ export default function MachinesPage() {
                 >
                   <option value="">All floors</option>
                   {PRODUCTION_FLOOR_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex min-w-[140px] flex-col gap-1 text-[10px] font-bold uppercase tracking-wide text-gray-500">
-                Equipment
-                <select
-                  className={filterFieldClass}
-                  aria-label="Filter by equipment type"
-                  value={filterEquipment}
-                  onChange={(event) =>
-                    setFilterEquipment(event.target.value as '' | 'machine' | 'table')
-                  }
-                >
-                  <option value="">Machine & table</option>
-                  {EQUIPMENT_ROLE_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
                       {opt.label}
                     </option>
@@ -528,7 +621,7 @@ export default function MachinesPage() {
         totalResults={list.totalResults}
         onPageChange={list.setCurrentPage}
         emptyIcon="ri-settings-3-line"
-        emptyAddLabel="Add First Machine"
+        emptyAddLabel="Add First Equipment"
       />
       {printQueue ? (
         <MachinePrintSettingsModal machines={printQueue} onClose={() => setPrintQueue(null)} />

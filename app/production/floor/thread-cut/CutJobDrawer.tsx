@@ -14,7 +14,7 @@ import { factoryRequest } from '@/shared/services/factoryApi';
 import { listProductionRacks, Machine, ProductionRack } from '@/shared/services/phase3CatalogService';
 import { floorEquipmentFilter } from '@/shared/constants/productionFloors';
 import { loadFloorMachines } from '../shared/floorCatalogCache';
-import { racksOnFloor } from '../shared/floorStepUi';
+import { racksForFloor } from '../shared/floorStepUi';
 import { CutBundle } from './types';
 
 /**
@@ -60,7 +60,7 @@ export function CutJobDrawer({
     ])
       .then(([machineRows, rackPage]) => {
         setMachines(machineRows);
-        setRacks(racksOnFloor(rackPage.results || [], 'final-qc', 'bundles'));
+        setRacks(racksForFloor(rackPage.results || [], 'thread-cutting'));
       })
       .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Could not load tables'));
   }, [jobKey]);
@@ -149,7 +149,7 @@ export function CutJobDrawer({
                 .map((machine) => ({
                   id: machine.id,
                   value: machine.barcode || '',
-                  label: `${machine.name} · ${machine.barcode}`,
+                  label: `${machine.code} · ${machine.barcode}`,
                 }))}
             />
             <DrawerPrimaryButton disabled={loading || !tableBarcode.trim()} title={tableBarcode.trim() ? 'Start thread cutting' : 'Pick or scan a table first'}>
@@ -166,10 +166,11 @@ export function CutJobDrawer({
               place().catch(() => undefined);
             }}
           >
-            <DrawerNote>The threads are cut. Next floor is Final QC. Use a final QC rack.</DrawerNote>
+            <DrawerNote>The threads are cut. Put the bundle on a thread-cutting rack (this floor only). Next floor is Final QC.</DrawerNote>
             <DrawerPickField
               id="tcDestination"
-              label="Final QC rack"
+              label="Thread cutting rack"
+              hint="This floor only (THC). Racks from other floors are hidden."
               value={destination}
               onChange={setDestination}
               searchPlaceholder="Search rack"
@@ -181,9 +182,9 @@ export function CutJobDrawer({
               }))}
               empty={
                 <p className="text-sm text-[#6e6e73]">
-                  No bundles racks are in the catalog.{' '}
+                  No thread-cutting racks yet.{' '}
                   <Link className="font-semibold text-[rgb(var(--primary))] hover:opacity-80" href="/catalog/production-racks">
-                    Bundle racks
+                    Production racks
                   </Link>
                 </p>
               }
@@ -191,7 +192,7 @@ export function CutJobDrawer({
             <DrawerPrimaryButton
               icon="ri-inbox-archive-line"
               disabled={loading || !destination.trim()}
-              title={destination.trim() ? 'Put the bundle on this rack' : 'Pick or scan a final QC rack first'}
+              title={destination.trim() ? 'Put the bundle on this rack' : 'Pick or scan a thread cutting rack first'}
             >
               {loading ? 'Saving…' : 'Put on rack'}
             </DrawerPrimaryButton>

@@ -9,7 +9,7 @@ import { listProductionRacks, Machine, ProductionRack } from '@/shared/services/
 import { floorEquipmentFilter } from '@/shared/constants/productionFloors';
 import { loadFloorMachines } from '../shared/floorCatalogCache';
 import { FloorActionModal, FloorDialog } from '../shared/FloorActionModal';
-import { NextFloor, PickOrScan, rackDisplay, racksOnFloor } from '../shared/floorStepUi';
+import { NextFloor, PickOrScan, rackDisplay, racksForFloor } from '../shared/floorStepUi';
 import { HemPiece } from './types';
 
 const EMPTY_THREAD = { lines: [], perPiece: 0 };
@@ -56,14 +56,14 @@ export function HemJobDrawer({
     ])
       .then(([machineRows, rackPage]) => {
         setMachines(machineRows.filter((row) => row.barcode));
-        setRacks((rackPage.results || []).filter((row) => row.stockType === 'pieces'));
+        setRacks(racksForFloor(rackPage.results || [], 'vertical-hem'));
       })
       .catch((err) => setError(err instanceof Error ? err.message : 'Could not load machines'));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reset only when a different piece is opened
   }, [jobKey]);
 
   if (!piece) return null;
-  const nextRacks = racksOnFloor(racks, 'single-piece-cutting', 'pieces');
+  const nextRacks = racks;
   const barcode = piece.barcode;
 
   /**
@@ -119,7 +119,7 @@ export function HemJobDrawer({
       setDialog({
         kind: 'success',
         title: 'Piece is on the machine',
-        message: `${barcode} left the rack. Finish the hem, then put this piece on a single-piece rack.`,
+        message: `${barcode} left the rack. Finish the hem, then put this piece on a vertical hemming rack.`,
       });
       await onChanged();
     } catch (err) {
@@ -134,14 +134,14 @@ export function HemJobDrawer({
    */
   const askPlace = () => {
     if (!destination.trim()) {
-      setDialog({ kind: 'error', message: 'Pick or scan a single piece rack first.' });
+      setDialog({ kind: 'error', message: 'Pick or scan a vertical hemming rack first.' });
       return;
     }
     setDialog({
       kind: 'confirm',
       action: 'place',
       title: 'Place this piece?',
-      message: `${barcode} will go on single piece rack ${rackDisplay(nextRacks, destination)}. Thread used: ${expected}.`,
+      message: `${barcode} will go on vertical hemming rack ${rackDisplay(nextRacks, destination)}. Thread used: ${expected}.`,
       confirm: 'Place piece',
     });
   };
@@ -210,7 +210,7 @@ export function HemJobDrawer({
               hint="This floor only. A machine from the previous floor is not filled in."
               value={machineBarcode}
               onChange={setMachineBarcode}
-              options={machines.map((machine) => ({ id: machine.id, value: machine.barcode || '', label: `${machine.name} · ${machine.barcode}` }))}
+              options={machines.map((machine) => ({ id: machine.id, value: machine.barcode || '', label: `${machine.code} · ${machine.barcode}` }))}
             />
             <DrawerPrimaryButton
               disabled={loading || !machineBarcode.trim()}
@@ -230,7 +230,7 @@ export function HemJobDrawer({
               askPlace();
             }}
           >
-            <DrawerNote>The hem is done. Thread comes from the order. Put this piece on a single-piece rack. Confirm before it moves.</DrawerNote>
+            <DrawerNote>The hem is done. Thread comes from the order. Put this piece on a vertical hemming rack (this floor only). Confirm before it moves.</DrawerNote>
             {thread.lines.length ? (
               <ul className="grid gap-1 text-sm text-[#3a3a3c]">
                 {thread.lines.map((line) => (
@@ -248,13 +248,14 @@ export function HemJobDrawer({
             </p>
             <PickOrScan
               id="hemDestination"
-              label="Single piece rack"
+              label="Vertical hemming rack"
+              hint="This floor only (VH). Racks from other floors are hidden."
               value={destination}
               onChange={setDestination}
-              options={nextRacks.map((rack) => ({ id: rack.id, value: rack.code, label: rack.name }))}
+              options={nextRacks.map((rack) => ({ id: rack.id, value: rack.code, label: rack.code }))}
               empty={
                 <p className="text-sm text-[#6e6e73]">
-                  No single piece racks yet.{' '}
+                  No vertical hemming racks yet.{' '}
                   <Link className="font-semibold text-[rgb(var(--primary))]" href="/catalog/production-racks">
                     Add a rack
                   </Link>
@@ -264,7 +265,7 @@ export function HemJobDrawer({
             <DrawerPrimaryButton
               icon="ri-inbox-archive-line"
               disabled={loading || !destination.trim()}
-              title={destination.trim() ? 'Confirm placing this piece' : 'Pick or scan a single piece rack first'}
+              title={destination.trim() ? 'Confirm placing this piece' : 'Pick or scan a vertical hemming rack first'}
             >
               Place this piece
             </DrawerPrimaryButton>
@@ -274,7 +275,7 @@ export function HemJobDrawer({
       {step === 'done' ? (
         <DrawerSection title="Done">
           <div className="grid gap-4">
-            <DrawerNote>This piece is on the single piece rack.</DrawerNote>
+            <DrawerNote>This piece is on the vertical hemming rack. Move it to single piece cutting when ready.</DrawerNote>
             <NextFloor href="/production/floor/bundle" label="Single piece cutting" />
             <DrawerPrimaryButton type="button" icon="ri-check-line" onClick={onClose}>
               Close

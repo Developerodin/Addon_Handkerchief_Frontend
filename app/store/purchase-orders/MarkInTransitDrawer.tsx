@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { toast } from 'react-hot-toast';
-import { factoryRequest, LotRow, PageResult, PurchaseOrderLine, PurchaseOrderRow } from '@/shared/services/factoryApi';
+import { factoryRequest, LotRow, PageResult, PurchaseOrderRow } from '@/shared/services/factoryApi';
 import { approvedCutoffKeys, cutoffKey } from './cutoffApproval';
 import { FileUploadService, UploadedFile } from '@/shared/services/fileUploadService';
 import { formatInr } from './add/purchaseOrderFormModel';
@@ -16,20 +16,20 @@ import {
   totalsFromCartons,
 } from './packingListPdf';
 import { readPackingListPdf } from './packingListPdfRead';
-import { PackingCartonTable, PackingListPdfPreview } from './PackingListPdfPreview';
+import { PackingListPdfPreview } from './PackingListPdfPreview';
 import {
   emptyTransitEntry,
   entryFromPackingList,
-  lineLabel,
+  lineQuantitiesFromCartons,
   orderAmount,
   PackingCarton,
   PackingListRow,
   transitEntryError,
   TransitPackEntry,
 } from './markInTransitModel';
+import { PacklistEntry } from './PacklistEntry';
 
 const cell = 'border border-gray-300 px-2 py-1.5 text-left text-[10px] font-bold uppercase tracking-wider text-gray-700';
-const inputClass = 'w-full min-w-[4.5rem] border-0 bg-transparent px-1.5 py-1 text-xs text-gray-900 focus:bg-primary/5 focus:outline-none';
 
 interface MarkInTransitDrawerProps {
   order: PurchaseOrderRow | null;
@@ -276,7 +276,7 @@ export function MarkInTransitDrawer({ order, onClose, onSaved }: MarkInTransitDr
                 ? 'Loading the saved packlist…'
                 : packingBlocked
                   ? 'Approve cutoff before adding a packing entry.'
-                  : 'Each packlist entry is one row. Select the fabric lines, then fill packing, courier, dates, rolls, weight, and notes.'}
+                  : 'Each packlist entry is one row. Select the fabric lines, enter shipment qty per line, then fill packing, courier, dates, rolls, weight, and notes. Total qty is auto-calculated.'}
             </p>
             {loading ? null : packingBlocked ? (
               <p className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
@@ -298,12 +298,15 @@ export function MarkInTransitDrawer({ order, onClose, onSaved }: MarkInTransitDr
                   onCartons={(cartons) => {
                     const totals = totalsFromCartons(cartons);
                     const packed = cartonQuantity(cartons);
+                    const lineIds = totals.lineIds.length ? totals.lineIds : entry.lineIds;
+                    const lineQuantities = lineQuantitiesFromCartons(cartons);
                     patch(entry.key, {
                       cartons,
                       rolls: totals.rolls,
                       weight: totals.weight,
-                      quantity: packed > 0 ? String(packed) : entry.quantity,
-                      lineIds: totals.lineIds.length ? totals.lineIds : entry.lineIds,
+                      quantity: packed > 0 ? String(packed) : '',
+                      lineIds,
+                      lineQuantities,
                     });
                   }}
                 />
@@ -407,239 +410,4 @@ async function uploadEntryFiles(files: File[]): Promise<UploadedFile[]> {
     uploaded.push(await FileUploadService.uploadFile(file));
   }
   return uploaded;
-}
-
-function formatQty(value: number): string {
-  return Number(value || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
-}
-
-/** Quantity on this packing list for one purchase-order line. */
-function packedQuantity(line: PurchaseOrderLine, cartons: PackingCarton[]): number {
-  return cartons.reduce((sum, row) => sum + (row.lineId === line.lineId ? Number(row.totalQty) || 0 : 0), 0);
-}
-
-function quantityMeasure(line: PurchaseOrderLine, cartons: PackingCarton[]): string {
-  const ordered = Number(line.quantity || 0);
-  if (!cartons.length) return [formatQty(ordered), line.unitName].filter(Boolean).join(' ');
-  return [formatQty(packedQuantity(line, cartons)), 'of', formatQty(ordered), line.unitName].filter(Boolean).join(' ');
-}
-
-/**
- * Readable line for the selected-items list under packlist notes.
- * With cartons, the quantity is what this list packs out of the ordered quantity.
- */
-function selectedLineText(line: PurchaseOrderLine, cartons: PackingCarton[]): string {
-  return (
-    [line.fabricName, line.fabricSortNo, line.fabricTypeName, line.colourName, quantityMeasure(line, cartons)].filter(Boolean).join(' · ') ||
-    line.lineId
-  );
-}
-
-function selectedTotal(lines: PurchaseOrderLine[], cartons: PackingCarton[]): string {
-  const itemLabel = lines.length === 1 ? '1 item' : `${lines.length} items`;
-  const amount = cartons.length
-    ? lines.reduce((sum, line) => sum + packedQuantity(line, cartons), 0)
-    : lines.reduce((sum, line) => sum + (Number(line.quantity) || 0), 0);
-  const units = Array.from(new Set(lines.map((line) => line.unitName).filter(Boolean)));
-  const unit = units.length === 1 ? ` ${units[0]}` : '';
-  return `Total · ${itemLabel} · ${formatQty(amount)}${unit}`;
-}
-
-function packingIsPartial(lines: PurchaseOrderLine[], cartons: PackingCarton[]): boolean {
-  if (!cartons.length) return false;
-  return lines.some((line) => {
-    const packed = packedQuantity(line, cartons);
-    const ordered = Number(line.quantity || 0);
-    return packed > 0 && packed + 0.001 < ordered;
-  });
-}
-
-function PacklistEntry({
-  index,
-  entry,
-  lines,
-  approvedKeys,
-  canRemove,
-  onChange,
-  onRemove,
-  onPdf,
-  readingPdf,
-  onCartons,
-}: {
-  index: number;
-  entry: TransitPackEntry;
-  lines: PurchaseOrderLine[];
-  approvedKeys: Set<string>;
-  canRemove: boolean;
-  onChange: (next: Partial<TransitPackEntry>) => void;
-  onRemove: () => void;
-  onPdf: (file: File) => void;
-  readingPdf: boolean;
-  onCartons: (cartons: PackingCarton[]) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const boxRef = useRef<HTMLTableCellElement>(null);
-  const selected = lines.filter((line) => entry.lineIds.includes(line.lineId));
-
-  useEffect(() => {
-    if (!open) return undefined;
-    const close = (event: MouseEvent) => {
-      if (!boxRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener('mousedown', close);
-    return () => document.removeEventListener('mousedown', close);
-  }, [open]);
-  return (
-    <section className="overflow-hidden rounded border border-gray-300">
-      <div className="flex items-center justify-between bg-gray-50 px-3 py-1.5">
-        <h3 className="text-[11px] font-bold uppercase tracking-wide text-gray-700">Packlist entry {index + 1}</h3>
-        {canRemove ? (
-          <button type="button" className="text-[11px] font-semibold text-red-600" onClick={onRemove} aria-label={`Remove packlist entry ${index + 1}`}>
-            Remove
-          </button>
-        ) : null}
-      </div>
-      <div className="overflow-x-auto">
-        <table className="min-w-full border-collapse">
-          <thead>
-            <tr>
-              {['PO items', 'Packing #', 'Courier name', 'Courier number', 'Vehicle #', 'Challan #', 'Dispatch', 'Est. delivery', 'Rolls', 'Wt (kg)', 'Total qty'].map((label, column) => (
-                <th key={label} className={cell}>{label}{column === 0 || column === 1 || column === 2 || (column >= 6 && column <= 9) ? ' *' : ''}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td ref={boxRef} className="relative border border-gray-300 p-1 align-top">
-                <button type="button" aria-expanded={open} aria-label="Select PO lines" className="w-40 px-1.5 py-1 text-left text-xs text-gray-700" onClick={() => setOpen((value) => !value)}>
-                  {selected.length ? `${selected.length} selected` : 'Select PO lines...'}
-                </button>
-                {open ? (
-                  <ul className="absolute left-0 z-20 mt-1 max-h-40 w-64 overflow-auto rounded border border-gray-200 bg-white shadow-lg" role="listbox" aria-label="PO lines" aria-multiselectable="true">
-                    {lines.map((line) => {
-                      const approved = approvedKeys.has(cutoffKey(line));
-                      const checked = approved && entry.lineIds.includes(line.lineId);
-                      return (
-                        <li key={line.lineId}>
-                          <label className={`flex items-start gap-2 px-2 py-1.5 text-xs ${approved ? 'cursor-pointer hover:bg-gray-50' : 'cursor-not-allowed text-gray-400'}`}>
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              disabled={!approved}
-                              aria-label={approved ? lineLabel(line) : `${lineLabel(line)}, cutoff not approved`}
-                              onChange={() => {
-                                if (!approved) return;
-                                const lineIds = checked ? entry.lineIds.filter((id) => id !== line.lineId) : [...entry.lineIds, line.lineId];
-                                onChange({ lineIds });
-                              }}
-                            />
-                            <span>
-                              {lineLabel(line)}
-                              {approved ? null : <span className="mt-0.5 block text-[10px] font-semibold text-amber-700">Cutoff not approved</span>}
-                            </span>
-                          </label>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                ) : null}
-              </td>
-              <td className="border border-gray-300 p-0"><input aria-label="Packing number" className={inputClass} value={entry.packingNumber} onChange={(event) => onChange({ packingNumber: event.target.value })} /></td>
-              <td className="border border-gray-300 p-0"><input aria-label="Courier name" className={inputClass} value={entry.courierName} onChange={(event) => onChange({ courierName: event.target.value })} /></td>
-              <td className="border border-gray-300 p-0"><input aria-label="Courier number" className={inputClass} value={entry.courierNumber} onChange={(event) => onChange({ courierNumber: event.target.value })} /></td>
-              <td className="border border-gray-300 p-0"><input aria-label="Vehicle number" className={inputClass} value={entry.vehicleNumber} onChange={(event) => onChange({ vehicleNumber: event.target.value })} /></td>
-              <td className="border border-gray-300 p-0"><input aria-label="Challan number" className={inputClass} value={entry.challanNumber} onChange={(event) => onChange({ challanNumber: event.target.value })} /></td>
-              <td className="border border-gray-300 p-0"><input aria-label="Dispatch date" type="date" className={inputClass} value={entry.dispatchDate} onChange={(event) => onChange({ dispatchDate: event.target.value })} /></td>
-              <td className="border border-gray-300 p-0"><input aria-label="Estimated delivery" type="date" className={inputClass} value={entry.estimatedDelivery} onChange={(event) => onChange({ estimatedDelivery: event.target.value })} /></td>
-              <td className="border border-gray-300 p-0"><input aria-label="Rolls" inputMode="numeric" readOnly={entry.cartons.length > 0} className={inputClass} value={entry.rolls} onChange={(event) => onChange({ rolls: event.target.value.replace(/[^\d]/g, '') })} /></td>
-              <td className="border border-gray-300 p-0"><input aria-label="Weight" inputMode="decimal" readOnly={entry.cartons.length > 0} className={inputClass} value={entry.weight} onChange={(event) => onChange({ weight: event.target.value.replace(/[^\d.]/g, '') })} /></td>
-              <td className="border border-gray-300 p-0"><input aria-label="Total quantity" inputMode="decimal" className={inputClass} value={entry.quantity} onChange={(event) => onChange({ quantity: event.target.value.replace(/[^\d.]/g, '') })} /></td>
-            </tr>
-            <tr>
-              <td className="border border-gray-300 bg-gray-50 px-2 py-1 text-[10px] font-bold uppercase text-gray-600">Notes</td>
-              <td className="border border-gray-300 p-0" colSpan={10}>
-                <textarea aria-label="Packlist notes" rows={2} placeholder="Optional remarks..." className={`${inputClass} resize-y`} value={entry.notes} onChange={(event) => onChange({ notes: event.target.value })} />
-              </td>
-            </tr>
-            <tr>
-              <td className="border border-gray-300 bg-gray-50 px-2 py-1 text-[10px] font-bold uppercase text-gray-600">Selected</td>
-              <td className="border border-gray-300 px-2 py-1.5" colSpan={10}>
-                {selected.length ? (
-                  <>
-                    <ul className="list-disc space-y-0.5 pl-4 text-xs text-gray-800">
-                      {selected.map((line) => (
-                        <li key={line.lineId}>{selectedLineText(line, entry.cartons)}</li>
-                      ))}
-                    </ul>
-                    <p className="mt-1 text-xs font-semibold text-gray-900">{selectedTotal(selected, entry.cartons)}</p>
-                    {packingIsPartial(selected, entry.cartons) ? (
-                      <p className="mt-1 text-[11px] text-amber-800">This packing list covers part of the order. Add another entry for the rest.</p>
-                    ) : null}
-                  </>
-                ) : (
-                  <p className="text-xs text-gray-400">No PO items selected</p>
-                )}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <div className="border-t border-gray-200 px-3 py-2">
-        <p className="mb-1 text-[10px] font-bold uppercase text-gray-600">Packing list PDF</p>
-        <label className="mb-3 flex cursor-pointer flex-col items-center rounded border border-dashed border-primary/40 px-3 py-3 text-xs text-gray-600 hover:bg-primary/5">
-          <i className={readingPdf ? 'ri-loader-4-line mb-1 animate-spin text-base' : 'ri-file-pdf-line mb-1 text-base'} aria-hidden />
-          {readingPdf ? 'Reading packing list…' : 'Upload packing list PDF'}
-          <input
-            type="file"
-            accept="application/pdf,.pdf"
-            className="sr-only"
-            aria-label="Upload packing list PDF"
-            disabled={readingPdf}
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              event.target.value = '';
-              if (file) onPdf(file);
-            }}
-          />
-        </label>
-        {entry.cartons.length ? (
-          <div className="mb-3">
-            <PackingCartonTable cartons={entry.cartons} lines={lines} onChange={onCartons} />
-          </div>
-        ) : null}
-        <p className="mb-1 text-[10px] font-bold uppercase text-gray-600">Files</p>
-        <label className="flex cursor-pointer flex-col items-center rounded border border-dashed border-gray-300 px-3 py-3 text-xs text-gray-500 hover:bg-gray-50">
-          <i className="ri-upload-2-line mb-1 text-base" aria-hidden />
-          Upload files
-          <input
-            type="file"
-            multiple
-            className="sr-only"
-            aria-label="Upload packlist files"
-            onChange={(event) => onChange({ files: [...entry.files, ...Array.from(event.target.files || [])] })}
-          />
-        </label>
-        {entry.savedFiles.length || entry.files.length ? (
-          <ul className="mt-2 space-y-1">
-            {entry.savedFiles.map((file) => (
-              <li key={file.url || file.originalName} className="flex items-center justify-between text-xs text-gray-700">
-                <span>{file.originalName}</span>
-                <button type="button" className="text-red-600" aria-label={`Remove ${file.originalName}`} onClick={() => onChange({ savedFiles: entry.savedFiles.filter((item) => item !== file) })}>
-                  Remove
-                </button>
-              </li>
-            ))}
-            {entry.files.map((file) => (
-              <li key={`${file.name}-${file.size}`} className="flex items-center justify-between text-xs text-gray-700">
-                <span>{file.name}</span>
-                <button type="button" className="text-red-600" aria-label={`Remove ${file.name}`} onClick={() => onChange({ files: entry.files.filter((item) => item !== file) })}>
-                  Remove
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-      </div>
-    </section>
-  );
 }

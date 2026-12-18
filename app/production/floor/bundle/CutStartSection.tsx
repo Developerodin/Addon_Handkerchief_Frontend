@@ -91,7 +91,7 @@ export function CutStartSection({
             .map((machine) => ({
               id: machine.id,
               value: machine.barcode || '',
-              label: `${machine.name} · ${machine.barcode}`,
+              label: `${machine.code} · ${machine.barcode}`,
             }))}
         />
         <DrawerPrimaryButton

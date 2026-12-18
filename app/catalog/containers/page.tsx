@@ -1,95 +1,284 @@
 "use client";
 
-import React, { useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { toast, Toaster } from 'react-hot-toast';
-import * as XLSX from 'xlsx';
 import { useCatalogCrud } from '@/shared/hooks/useCatalogCrud';
 import { useCatalogListState } from '@/shared/hooks/useCatalogListState';
 import CatalogListShell from '@/shared/components/catalog/CatalogListShell';
 import { buildCatalogTableColumns, catalogHelpBlock } from '@/shared/components/catalog/catalogListHelpers';
 import { UiTableColumn } from '@/shared/components/ui';
-import { CONTAINER_TYPE_OPTIONS } from '@/shared/constants/handkerchiefCatalog';
+import {
+  CONTAINER_TYPE_OPTIONS,
+  CONTAINER_TYPE_TEAR_WEIGHT_DEFAULTS,
+} from '@/shared/constants/handkerchiefCatalog';
 import {
   Container,
   createContainer,
   deleteContainer,
+  getContainer,
   listContainers,
   updateContainer,
 } from '@/shared/services/phase3CatalogService';
+import * as XLSX from 'xlsx';
+import ContainerFormDrawer, { ContainerFormValues } from './ContainerFormDrawer';
+
+type ContainerTab = 'container' | 'trolley';
 
 interface ExcelRow {
   ID?: string;
-  Code?: string;
   Name?: string;
   Type?: string;
-  Capacity?: string | number;
-  Barcode?: string;
-  Department?: string;
-  Floor?: string;
-  Reusable?: string;
+  'Tear Weight'?: string | number;
   Status?: string;
 }
 
 const excelColWidths = [
-  { wch: 24 }, { wch: 12 }, { wch: 22 }, { wch: 12 }, { wch: 10 },
-  { wch: 16 }, { wch: 14 }, { wch: 10 }, { wch: 10 }, { wch: 10 },
+  { wch: 24 }, { wch: 22 }, { wch: 12 }, { wch: 14 }, { wch: 10 },
 ];
 
+/**
+ * Resolves type label for the table.
+ */
 const getTypeLabel = (type?: string) =>
   CONTAINER_TYPE_OPTIONS.find((opt) => opt.value === type)?.label || type || '—';
 
-const parseReusable = (value?: string): boolean => {
-  const normalized = (value || '').toString().trim().toLowerCase();
-  return normalized === 'yes' || normalized === 'true' || normalized === '1';
-};
-
+/**
+ * Maps a container row for Excel export.
+ */
 const toExportRow = (container: Container) => ({
   ID: container.id,
-  Code: container.code || '',
   Name: container.name,
   Type: container.type || '',
-  Capacity: container.capacity ?? '',
-  Barcode: container.barcode || '',
-  Department: container.department || '',
-  Floor: container.floor || '',
-  Reusable: container.reusable ? 'Yes' : 'No',
+  'Tear Weight': container.tearWeight ?? '',
+  Barcode: container.barcode || container.id || '',
   Status: container.status,
 });
 
+/**
+ * Reads `?tab=` from the URL; defaults to container.
+ */
+function tabFromSearch(raw: string | null): ContainerTab {
+  return raw === 'trolley' ? 'trolley' : 'container';
+}
+
+/**
+ * Normalizes imported type to container|trolley (legacy aliases remapped).
+ */
+function normalizeImportType(raw: string, activeTab: ContainerTab): Container['type'] {
+  if (activeTab === 'trolley') return 'trolley';
+  const t = raw.toLowerCase();
+  if (t === 'trolley') return 'container';
+  if (t === 'bag' || t === 'pieces') return 'container';
+  if (t === 'bundle' || t === 'carton' || t === 'crate' || t === 'container') return 'container';
+  return 'container';
+}
+
 const dataColumns: UiTableColumn<Container>[] = [
-  { key: 'code', label: 'Code', render: (row) => <span className="font-bold text-gray-900">{row.code}</span> },
-  { key: 'name', label: 'Name', render: (row) => row.name },
+  { key: 'barcode', label: 'Barcode', render: (row) => (
+    <span className="font-mono text-[12px]">{row.barcode || row.id || '—'}</span>
+  ) },
+  { key: 'name', label: 'Name', render: (row) => <span className="font-bold text-gray-900">{row.name}</span> },
   { key: 'type', label: 'Type', render: (row) => getTypeLabel(row.type) },
-  { key: 'department', label: 'Department', render: (row) => row.department || '—' },
-  { key: 'floor', label: 'Floor', render: (row) => row.floor || '—' },
-  { key: 'reusable', label: 'Reusable', render: (row) => (row.reusable ? 'Yes' : 'No') },
+  {
+    key: 'tearWeight',
+    label: 'Tear Weight',
+    render: (row) => (row.tearWeight != null ? row.tearWeight : '—'),
+  },
 ];
 
 export default function ContainersPage() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const activeTab = tabFromSearch(searchParams.get('tab'));
   const { canCreate, canUpdate, canDelete, canImport, guardDelete } = useCatalogCrud('containers');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerMode, setDrawerMode] = useState<'create' | 'edit'>('create');
+  const [editing, setEditing] = useState<Container | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const entityLabel = activeTab === 'trolley' ? 'Trolley' : 'Container';
+  const entityPlural = activeTab === 'trolley' ? 'Trolleys' : 'Containers';
+
+  const fetchContainers = useCallback(
+    async (params: { page: number; limit: number; search: string }) => {
+      const data = await listContainers({
+        page: params.page,
+        limit: params.limit,
+        search: params.search,
+        kind: activeTab,
+      });
+      return {
+        results: data.results,
+        totalPages: data.totalPages,
+        totalResults: data.totalResults,
+      };
+    },
+    [activeTab],
+  );
+
   const list = useCatalogListState<Container>({
-    fetchFn: listContainers,
-    errorMessage: 'Failed to fetch containers',
+    fetchFn: fetchContainers,
+    errorMessage: `Failed to fetch ${entityPlural.toLowerCase()}`,
   });
+
+  useEffect(() => {
+    list.setCurrentPage(1);
+    list.clearSelection();
+  }, [activeTab]);
+
+  /** Opens drawer from `?drawer=add|edit&id=` deep links (add/edit route redirects). */
+  useEffect(() => {
+    const drawer = searchParams.get('drawer');
+    if (!drawer) return;
+
+    const clearDrawerParams = () => {
+      const next = new URLSearchParams(searchParams.toString());
+      next.delete('drawer');
+      next.delete('id');
+      const qs = next.toString();
+      router.replace(qs ? `/catalog/containers?${qs}` : '/catalog/containers');
+    };
+
+    if (drawer === 'add' && canCreate) {
+      setEditing(null);
+      setDrawerMode('create');
+      setDrawerOpen(true);
+      clearDrawerParams();
+      return;
+    }
+
+    if (drawer === 'edit' && canUpdate) {
+      const id = searchParams.get('id');
+      if (!id) {
+        clearDrawerParams();
+        return;
+      }
+      const row = list.rows.find((r) => r.id === id);
+      if (row) {
+        setEditing(row);
+        setDrawerMode('edit');
+        setDrawerOpen(true);
+        clearDrawerParams();
+        return;
+      }
+      void (async () => {
+        try {
+          const data = await getContainer(id);
+          setEditing(data);
+          setDrawerMode('edit');
+          setDrawerOpen(true);
+        } catch {
+          toast.error('Failed to load container');
+        } finally {
+          clearDrawerParams();
+        }
+      })();
+    }
+  }, [searchParams, canCreate, canUpdate, list.rows, router]);
+
+  /**
+   * Switches Container / Trolley tab and syncs the URL.
+   */
+  const setActiveTab = (tab: ContainerTab) => {
+    const next = new URLSearchParams(searchParams.toString());
+    next.set('tab', tab);
+    router.replace(`/catalog/containers?${next.toString()}`);
+  };
+
+  /**
+   * Opens the create drawer with tab-appropriate defaults.
+   */
+  const openAdd = () => {
+    setEditing(null);
+    setDrawerMode('create');
+    setDrawerOpen(true);
+  };
+
+  /**
+   * Opens the edit drawer for a row.
+   */
+  const openEdit = (row: Container) => {
+    setEditing(row);
+    setDrawerMode('edit');
+    setDrawerOpen(true);
+  };
+
+  /**
+   * Saves edit, or bulk-creates N containers/trolleys from the drawer count.
+   */
+  const handleDrawerSubmit = async (values: ContainerFormValues) => {
+    const tear =
+      values.tearWeight === ''
+        ? CONTAINER_TYPE_TEAR_WEIGHT_DEFAULTS[values.type]
+        : parseFloat(values.tearWeight);
+    if (tear != null && (Number.isNaN(tear) || tear < 0)) {
+      toast.error('Tear weight must be a valid number (0 or greater)');
+      return;
+    }
+    if (drawerMode !== 'edit') {
+      const qty = values.count ?? 1;
+      if (!Number.isInteger(qty) || qty < 1 || qty > 500) {
+        toast.error('Enter a count between 1 and 500');
+        return;
+      }
+    }
+
+    setSaving(true);
+    try {
+      if (drawerMode === 'edit' && editing) {
+        await updateContainer(editing.id, {
+          type: values.type,
+          tearWeight: tear,
+          status: values.status,
+        });
+        toast.success(`${entityLabel} updated`);
+      } else {
+        const qty = values.count ?? 1;
+        const type = activeTab === 'trolley' ? 'trolley' : 'container';
+        let created = 0;
+        let failed = 0;
+        for (let i = 0; i < qty; i++) {
+          try {
+            await createContainer({ type, tearWeight: tear, status: 'active' });
+            created++;
+          } catch {
+            failed++;
+          }
+        }
+        if (created > 0) {
+          toast.success(`Created ${created} ${created === 1 ? entityLabel.toLowerCase() : entityPlural.toLowerCase()}`);
+        }
+        if (failed > 0) toast.error(`Failed to create ${failed}`);
+      }
+      setDrawerOpen(false);
+      setEditing(null);
+      list.refresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to save');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const handleDelete = async (id: string) => {
     if (!guardDelete()) return;
-    if (!window.confirm('Are you sure you want to delete this container?')) return;
+    if (!window.confirm(`Are you sure you want to delete this ${entityLabel.toLowerCase()}?`)) return;
     try {
       await deleteContainer(id);
       list.setRows((prev) => prev.filter((c) => c.id !== id));
       list.setSelectedIds((prev) => prev.filter((x) => x !== id));
-      toast.success('Container deleted successfully');
+      toast.success(`${entityLabel} deleted successfully`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to delete container');
+      toast.error(err instanceof Error ? err.message : `Failed to delete ${entityLabel.toLowerCase()}`);
     }
   };
 
   const handleDeleteSelected = async () => {
     if (!guardDelete() || list.selectedIds.length === 0) return;
-    if (!window.confirm(`Are you sure you want to delete ${list.selectedIds.length} selected container(s)?`)) return;
+    if (!window.confirm(`Are you sure you want to delete ${list.selectedIds.length} selected ${entityLabel.toLowerCase()}(s)?`)) return;
     try {
       let hasError = false;
       const results = await Promise.all(
@@ -106,44 +295,30 @@ export default function ContainersPage() {
       const successful = results.filter((id): id is string => id !== null);
       list.setRows((prev) => prev.filter((c) => !successful.includes(c.id)));
       list.clearSelection();
-      if (hasError) toast.error('Some containers could not be deleted');
-      else toast.success('Selected containers deleted successfully');
+      if (hasError) toast.error(`Some ${entityPlural.toLowerCase()} could not be deleted`);
+      else toast.success(`Selected ${entityPlural.toLowerCase()} deleted successfully`);
     } catch {
-      toast.error('Failed to delete some containers');
+      toast.error(`Failed to delete some ${entityPlural.toLowerCase()}`);
     }
   };
 
   const handleExportTemplate = () => {
     try {
-      const sampleData = [
-        {
-          Code: 'BND-001',
-          Name: 'Bundle Tray A',
-          Type: 'bundle',
-          Capacity: 60,
-          Barcode: 'CT-BND-001',
-          Department: 'cutting',
-          Floor: '1',
-          Reusable: 'Yes',
-          Status: 'active',
-        },
-        {
-          Code: 'CRT-001',
-          Name: 'Carton Box 120',
-          Type: 'carton',
-          Capacity: 120,
-          Barcode: 'CT-CRT-001',
-          Department: 'packing',
-          Floor: '2',
-          Reusable: 'No',
-          Status: 'active',
-        },
-      ];
+      const sampleData =
+        activeTab === 'trolley'
+          ? [
+              { Type: 'trolley', 'Tear Weight': 4.12, Status: 'active' },
+              { Type: 'trolley', 'Tear Weight': 4.12, Status: 'active' },
+            ]
+          : [
+              { Type: 'container', 'Tear Weight': 1.98, Status: 'active' },
+              { Type: 'container', 'Tear Weight': 1.98, Status: 'active' },
+            ];
       const ws = XLSX.utils.json_to_sheet(sampleData);
       ws['!cols'] = excelColWidths;
       const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'Container Template');
-      XLSX.writeFile(wb, 'container_import_template.xlsx');
+      XLSX.utils.book_append_sheet(wb, ws, `${entityLabel} Template`);
+      XLSX.writeFile(wb, `${activeTab}_import_template.xlsx`);
       toast.success('Template downloaded successfully');
     } catch (err) {
       console.error('Error creating template:', err);
@@ -153,17 +328,17 @@ export default function ContainersPage() {
 
   const handleExport = async () => {
     try {
-      const data = await listContainers({ page: 1, limit: 100000 });
+      const data = await listContainers({ page: 1, limit: 100000, kind: activeTab });
       const exportData = data.results.map(toExportRow);
       const ws = XLSX.utils.json_to_sheet(exportData);
       ws['!cols'] = excelColWidths;
       const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'Containers');
-      XLSX.writeFile(wb, `containers_${new Date().toISOString().split('T')[0]}.xlsx`);
-      toast.success('Containers exported successfully');
+      XLSX.utils.book_append_sheet(wb, ws, entityPlural);
+      XLSX.writeFile(wb, `${activeTab}s_${new Date().toISOString().split('T')[0]}.xlsx`);
+      toast.success(`${entityPlural} exported successfully`);
     } catch (err) {
       console.error('Error exporting containers:', err);
-      toast.error('Failed to export containers');
+      toast.error(`Failed to export ${entityPlural.toLowerCase()}`);
     }
   };
 
@@ -171,7 +346,7 @@ export default function ContainersPage() {
     const file = e.target.files?.[0];
     if (!file) return;
     list.setImportProgress(0);
-    const loadingToast = toast.loading('Importing containers...');
+    const loadingToast = toast.loading(`Importing ${entityPlural.toLowerCase()}...`);
     try {
       const reader = new FileReader();
       reader.onload = async (ev) => {
@@ -187,35 +362,30 @@ export default function ContainersPage() {
           for (let i = 0; i < jsonData.length; i++) {
             const row = jsonData[i];
             try {
-              const code = (row.Code || '').toString().trim();
-              const name = (row.Name || '').toString().trim();
-              if (!code || !name) throw new Error('Missing required fields');
-              const capacityRaw = row.Capacity;
-              const capacity =
-                capacityRaw === '' || capacityRaw == null ? undefined : parseInt(capacityRaw.toString(), 10);
-              if (capacityRaw != null && capacityRaw !== '' && (isNaN(capacity!) || capacity! < 0)) {
-                throw new Error('Invalid capacity');
+              const type = normalizeImportType((row.Type || '').toString().trim(), activeTab);
+              const tearRaw = row['Tear Weight'];
+              const tearWeight =
+                tearRaw === '' || tearRaw == null
+                  ? CONTAINER_TYPE_TEAR_WEIGHT_DEFAULTS[type!]
+                  : parseFloat(tearRaw.toString());
+              if (tearWeight != null && (Number.isNaN(tearWeight) || tearWeight < 0)) {
+                throw new Error('Invalid tear weight');
               }
               const payload = {
-                code,
-                name,
-                type: (row.Type || '').toString().trim() as Container['type'],
-                capacity,
-                barcode: (row.Barcode || '').toString().trim(),
-                department: (row.Department || '').toString().trim(),
-                floor: (row.Floor || '').toString().trim(),
-                reusable: parseReusable(row.Reusable),
-                status: (row.Status?.toString()?.toLowerCase() === 'active' ? 'active' : 'inactive') as
+                type,
+                tearWeight,
+                status: (row.Status?.toString()?.toLowerCase() === 'inactive' ? 'inactive' : 'active') as
                   | 'active'
                   | 'inactive',
               };
-              let containerId = row.ID?.toString().trim();
-              if (!containerId) {
-                const found = allContainers.find((c) => c.code.trim().toLowerCase() === code.toLowerCase());
-                if (found) containerId = found.id;
+              const containerId = row.ID?.toString().trim();
+              if (containerId) {
+                const found = allContainers.find((c) => c.id === containerId);
+                if (found) await updateContainer(containerId, payload);
+                else await createContainer(payload);
+              } else {
+                await createContainer(payload);
               }
-              if (containerId) await updateContainer(containerId, payload);
-              else await createContainer(payload);
               successCount++;
             } catch {
               errorCount++;
@@ -225,8 +395,8 @@ export default function ContainersPage() {
           if (fileInputRef.current) fileInputRef.current.value = '';
           list.setImportProgress(null);
           toast.dismiss(loadingToast);
-          if (successCount > 0) toast.success(`Successfully imported/updated ${successCount} containers`);
-          if (errorCount > 0) toast.error(`Failed to import/update ${errorCount} containers`);
+          if (successCount > 0) toast.success(`Successfully imported/updated ${successCount} ${entityPlural.toLowerCase()}`);
+          if (errorCount > 0) toast.error(`Failed to import/update ${errorCount} ${entityPlural.toLowerCase()}`);
           list.refresh();
         } catch {
           list.setImportProgress(null);
@@ -236,7 +406,7 @@ export default function ContainersPage() {
       reader.readAsArrayBuffer(file);
     } catch {
       list.setImportProgress(null);
-      toast.error('Failed to import containers', { id: loadingToast });
+      toast.error(`Failed to import ${entityPlural.toLowerCase()}`, { id: loadingToast });
     }
   };
 
@@ -246,8 +416,57 @@ export default function ContainersPage() {
     basePath: '/catalog/containers',
     canUpdate,
     canDelete,
+    onEdit: openEdit,
     onDelete: handleDelete,
   });
+
+  const tabBar = useMemo(
+    () => (
+      <div
+        className="flex w-full flex-wrap items-center gap-1 border-b border-gray-100 pb-3"
+        role="tablist"
+        aria-label="Container type"
+      >
+        {([
+          { id: 'container' as const, label: 'Container' },
+          { id: 'trolley' as const, label: 'Trolley' },
+        ]).map((tab) => {
+          const selected = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              className={`rounded-md px-3.5 py-1.5 text-[12px] font-bold transition-colors ${
+                selected
+                  ? 'bg-primary text-white'
+                  : 'border border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
+              }`}
+              onClick={() => setActiveTab(tab.id)}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+    ),
+    [activeTab, searchParams],
+  );
+
+  const lockedType = activeTab === 'trolley' || editing?.type === 'trolley' ? 'trolley' : 'container';
+
+  const drawerInitial = editing
+    ? {
+        type: (editing.type === 'trolley' ? 'trolley' : 'container') as Container['type'],
+        tearWeight: editing.tearWeight != null ? String(editing.tearWeight) : '',
+        status: (editing.status || 'active') as 'active' | 'inactive',
+      }
+    : {
+        type: lockedType as Container['type'],
+        tearWeight: String(CONTAINER_TYPE_TEAR_WEIGHT_DEFAULTS[lockedType] ?? ''),
+        status: 'active' as const,
+      };
 
   return (
     <>
@@ -265,11 +484,12 @@ export default function ContainersPage() {
         }}
         helpContent={catalogHelpBlock(
           'Containers Management',
-          'Manage production containers — bundles, cartons, trolleys, and crates used to move material across departments and floors.',
+          'Manage containers and trolleys (name, tear weight, status). Type is set by the active tab.',
           [
-            'Search, paginate, and export containers',
-            'Import via Excel (upsert by ID or code)',
-            'Add, edit, or delete containers',
+            'Switch Container / Trolley tabs — type is locked to that tab',
+            'Create/edit in the side drawer — name auto-generates; barcode = MongoDB id',
+            'Default tear weights: container 1.98 kg, trolley 4.12 kg',
+            'Import via Excel (upsert by ID) — template matches the active tab',
           ]
         )}
         canImport={canImport}
@@ -280,8 +500,9 @@ export default function ContainersPage() {
         onExportTemplate={handleExportTemplate}
         onExport={handleExport}
         canCreate={canCreate}
-        addHref="/catalog/containers/add"
-        addLabel="Add Container"
+        onAddClick={openAdd}
+        addLabel={activeTab === 'trolley' ? 'Add Trolley' : 'Add Container'}
+        toolbarHeader={tabBar}
         canDelete={canDelete}
         selectedCount={list.selectedIds.length}
         onBulkDelete={handleDeleteSelected}
@@ -306,7 +527,19 @@ export default function ContainersPage() {
         totalResults={list.totalResults}
         onPageChange={list.setCurrentPage}
         emptyIcon="ri-inbox-line"
-        emptyAddLabel="Add First Container"
+        emptyAddLabel={activeTab === 'trolley' ? 'Add First Trolley' : 'Add First Container'}
+      />
+      <ContainerFormDrawer
+        open={drawerOpen}
+        mode={drawerMode}
+        lockedType={lockedType}
+        initial={drawerInitial}
+        saving={saving}
+        onClose={() => {
+          setDrawerOpen(false);
+          setEditing(null);
+        }}
+        onSubmit={handleDrawerSubmit}
       />
     </>
   );

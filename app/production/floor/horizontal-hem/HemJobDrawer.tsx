@@ -13,7 +13,7 @@ import { factoryRequest } from '@/shared/services/factoryApi';
 import { Machine, ProductionRack } from '@/shared/services/phase3CatalogService';
 import { floorEquipmentFilter } from '@/shared/constants/productionFloors';
 import { loadFloorMachines, loadFloorStorageRacks } from '../shared/floorCatalogCache';
-import { racksOnFloor } from '../shared/floorStepUi';
+import { racksForFloor } from '../shared/floorStepUi';
 import { HemBundle } from './types';
 
 /**
@@ -61,7 +61,7 @@ export function HemJobDrawer({
       .then(([machineRows, rackRows]) => {
         if (cancelled) return;
         setMachines(machineRows);
-        setRacks(racksOnFloor(rackRows, 'thread-cutting', 'bundles'));
+        setRacks(racksForFloor(rackRows, 'horizontal-hem'));
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(err instanceof Error ? err.message : 'Could not load machines');
@@ -163,7 +163,7 @@ export function HemJobDrawer({
                 .map((machine) => ({
                   id: machine.id,
                   value: machine.barcode || '',
-                  label: `${machine.name} · ${machine.barcode}`,
+                  label: `${machine.code} · ${machine.barcode}`,
                 }))}
             />
             <DrawerPrimaryButton disabled={loading || !machineBarcode.trim()} title={machineBarcode.trim() ? 'Start hemming' : 'Pick or scan a table first'}>
@@ -180,7 +180,7 @@ export function HemJobDrawer({
               place().catch(() => undefined);
             }}
           >
-            <p className="text-sm leading-5 text-[#6e6e73]">The hem is done. Put the bundle on a thread-cutting rack. Inline checking can log this hem before that.</p>
+            <p className="text-sm leading-5 text-[#6e6e73]">The hem is done. Put the bundle on a horizontal hemming rack (this floor only). Inline checking can log this hem before that.</p>
             {thread.lines.length ? (
               <ul className="grid gap-1 text-sm text-[#3a3a3c]">
                 {thread.lines.map((line) => (
@@ -198,7 +198,8 @@ export function HemJobDrawer({
             </p>
             <DrawerPickField
               id="hhDestination"
-              label="Thread cutting rack"
+              label="Horizontal hemming rack"
+              hint="This floor only (HH). Racks from other floors are hidden."
               value={destination}
               onChange={setDestination}
               searchPlaceholder="Search rack"
@@ -210,9 +211,9 @@ export function HemJobDrawer({
               }))}
               empty={
                 <p className="text-sm text-[#6e6e73]">
-                  No bundles racks are in the catalog.{' '}
+                  No horizontal hemming racks yet.{' '}
                   <Link className="font-semibold text-[rgb(var(--primary))] hover:opacity-80" href="/catalog/production-racks">
-                    Bundle racks
+                    Production racks
                   </Link>
                 </p>
               }
@@ -220,7 +221,7 @@ export function HemJobDrawer({
             <DrawerPrimaryButton
               icon="ri-inbox-archive-line"
               disabled={loading || !destination.trim()}
-              title={destination.trim() ? 'Put the bundle on this rack' : 'Pick or scan a thread cutting rack first'}
+              title={destination.trim() ? 'Put the bundle on this rack' : 'Pick or scan a horizontal hemming rack first'}
             >
               {loading ? 'Saving…' : 'Put on rack'}
             </DrawerPrimaryButton>

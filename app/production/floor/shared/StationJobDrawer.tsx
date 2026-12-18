@@ -18,8 +18,7 @@ import { floorEquipmentFilter } from '@/shared/constants/productionFloors';
 import { loadFloorBundleContainers, loadFloorMachines, loadFloorStorageRacks } from './floorCatalogCache';
 import { BundleLabel, triggerBundleLabelPrint } from '@/shared/components/factory/BundleLabel';
 import type { FloorBundle } from './StationPage';
-
-const PIECE_FLOORS = new Set(['vertical-cut', 'selvage', 'half-moon', 'vertical-hem', 'single-piece-cutting']);
+import { racksForFloor } from './floorStepUi';
 
 type StartMode = 'machine' | 'rack-machine' | 'none';
 type PlaceMode = 'bundles' | 'container' | 'count' | 'packing';
@@ -85,12 +84,9 @@ export function StationJobDrawer({
       );
     }
     if (needsRacks) {
-      const stock = place === 'packing' ? 'packing' : 'bundles';
       tasks.push(
         loadFloorStorageRacks().then((rows) => {
-          if (!cancelled) {
-            setRacks(rows.filter((rack) => rack.stockType === stock && !PIECE_FLOORS.has(rack.floor || '')));
-          }
+          if (!cancelled) setRacks(racksForFloor(rows, floorStage));
         })
       );
     }
@@ -206,7 +202,7 @@ export function StationJobDrawer({
                 .map((machine) => ({
                   id: machine.id,
                   value: machine.barcode || '',
-                  label: `${machine.name} · ${machine.barcode}`,
+                  label: `${machine.code} · ${machine.barcode}`,
                 }))}
             />
             <DrawerPrimaryButton
@@ -266,6 +262,7 @@ export function StationJobDrawer({
                 <DrawerPickField
                   id="stDest"
                   label={place === 'packing' ? 'Packing rack' : 'Bundles rack'}
+                  hint="This floor only. Racks from other floors are hidden."
                   value={destination}
                   onChange={setDestination}
                   searchPlaceholder="Search rack"
@@ -273,6 +270,7 @@ export function StationJobDrawer({
                   options={racks.map((rack) => ({ id: rack.id, value: rack.code, label: `${rack.name} · ${rack.code}` }))}
                   empty={
                     <p className="text-sm text-[#6e6e73]">
+                      No racks for this floor yet.{' '}
                       <Link className="font-semibold text-[rgb(var(--primary))]" href="/catalog/production-racks">
                         Production racks
                       </Link>

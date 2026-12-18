@@ -17,7 +17,7 @@ import { floorEquipmentFilter } from '@/shared/constants/productionFloors';
 import { loadFloorMachines } from '../shared/floorCatalogCache';
 import { RackPrintItem } from '@/shared/utils/qzRackPrint';
 import { RackPrintSettingsModal } from '@/app/store/racks/RackPrintSettingsModal';
-import { NextFloor, racksOnFloor } from '../shared/floorStepUi';
+import { NextFloor, racksForFloor } from '../shared/floorStepUi';
 import { piecePrintItem, PieceLabel } from './PieceLabel';
 import { PiecePrintPickModal } from './PiecePrintPickModal';
 import { PlaceNotice, PlaceRackModal } from './PlaceRackModal';
@@ -83,7 +83,7 @@ export function CutJobDrawer({
     ])
       .then(([machineRows, rackPage]) => {
         setMachines(machineRows.filter((row) => row.barcode));
-        setRacks(racksOnFloor(rackPage.results || [], 'selvage', 'pieces'));
+        setRacks(racksForFloor(rackPage.results || [], 'vertical-cut'));
       })
       .catch((err) => setError(err instanceof Error ? err.message : 'Could not load machines'));
   }, [job]);
@@ -123,7 +123,7 @@ export function CutJobDrawer({
     setError('');
     if (!trimmedRack) {
       setPendingBarcodes(null);
-      setNotice({ kind: 'error', message: 'Select or scan a selvage rack first.' });
+      setNotice({ kind: 'error', message: 'Select or scan a vertical cutting rack first.' });
       return;
     }
     if (!barcodes.length) {
@@ -272,7 +272,7 @@ export function CutJobDrawer({
               options={machines.map((machine) => ({
                 id: machine.id,
                 value: machine.barcode || '',
-                label: `${machine.name} · ${machine.barcode}`,
+                label: `${machine.code} · ${machine.barcode}`,
               }))}
             />
             <DrawerPrimaryButton
@@ -286,8 +286,8 @@ export function CutJobDrawer({
       ) : (
         <>
           <DrawerSection title="Piece labels">
-            <div className="grid gap-3">
-              <DrawerNote>The bars are the piece barcode. Print one sticker, or choose several. QZ Tray uses the same 50 mm × 25 mm size as a rack barcode.</DrawerNote>
+            <div className="grid gap-2">
+              <DrawerNote>Compact preview — print uses 50 × 25 mm stickers via QZ Tray.</DrawerNote>
               <PieceLabel
                 pieces={pieces}
                 orderNumber={job.orderNumber}
@@ -295,7 +295,7 @@ export function CutJobDrawer({
                 onPrint={(piece) => setPrintItems([piecePrintItem(piece, job.orderNumber, job.rollBarcode)])}
               />
               <DrawerSecondaryButton onClick={() => setPrintPick(true)} title="Print piece barcodes">
-                Print barcode
+                Print selected…
               </DrawerSecondaryButton>
             </div>
           </DrawerSection>
@@ -317,7 +317,7 @@ export function CutJobDrawer({
                     . A code that already exists can still be scanned.
                   </DrawerNote>
                 ) : null}
-                <DrawerNote>Place one piece, or every waiting piece, on a selvage rack. Confirm before they move.</DrawerNote>
+                <DrawerNote>Place one piece, or every waiting piece, on a vertical cutting rack. Confirm before they move.</DrawerNote>
                 <ul className="grid gap-2" aria-label="Pieces from this cut">
                   {pieces.map((piece) => (
                     <li key={piece.barcode} className="flex items-center justify-between gap-2 rounded-xl border border-[#e5e5ea] bg-white px-3 py-2">
@@ -344,7 +344,8 @@ export function CutJobDrawer({
                 </ul>
                 <DrawerPickField
                   id="rackCode"
-                  label="Selvage rack"
+                  label="Vertical cutting rack"
+                  hint="This floor only (VTC). Racks from other floors are hidden."
                   value={rackCode}
                   onChange={setRackCode}
                   searchPlaceholder="Search rack"
@@ -389,7 +390,7 @@ export function CutJobDrawer({
       {done ? (
         <DrawerSection title="Done">
           <div className="grid gap-4">
-            <DrawerNote>Pieces are on the selvage rack.</DrawerNote>
+            <DrawerNote>Pieces are on the vertical cutting rack. Move them to selvage when ready.</DrawerNote>
             <NextFloor href="/production/floor/selvage-cutting" label="Selvage cutting" />
             <DrawerPrimaryButton type="button" icon="ri-check-line" onClick={onClose}>
               Close

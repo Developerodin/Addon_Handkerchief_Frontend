@@ -51,7 +51,6 @@ const PRODUCTION_FLOORS: FactoryScreenKey[] = [
   'Production / Embroidery',
   'Production / Sticker',
   'Production / Thread cutting after embroidery',
-  'Production / Ironing after route',
 ];
 
 const SIDEBAR_SECTIONS: { title: string; icon: string; rows: { key: TopKey; label: string }[] }[] = [

@@ -171,7 +171,7 @@ export default function FloorStagePage() {
             <option value="">Select machine</option>
             {machines.map((machine) => (
               <option key={machine.id} value={machine.barcode}>
-                {machine.name} · {machine.barcode}
+                {machine.code} · {machine.barcode}
               </option>
             ))}
           </select>

@@ -69,7 +69,7 @@ export function loadFloorStorageRacks(): Promise<ProductionRack[]> {
 export function loadFloorBundleContainers(): Promise<Container[]> {
   if (isFresh(containersCache)) return containersCache.value;
   const value = listContainers(ACTIVE_BASE)
-    .then((page) => (page.results || []).filter((row) => row.type === 'bundle'))
+    .then((page) => (page.results || []).filter((row) => row.type === 'bundle' || row.type === 'container'))
     .catch((err) => {
       containersCache = null;
       throw err;

@@ -39,13 +39,21 @@ export const STOCK_TYPE_OPTIONS = [
 /** Floor / production racks (bundles, pieces, QC, packing). Fabric rolls use Store → Fabric storage. */
 export const PRODUCTION_STOCK_TYPE_OPTIONS = STOCK_TYPE_OPTIONS.filter((opt) => opt.value !== 'fabric');
 
+/** UI types for Container | Trolley tabs. */
 export const CONTAINER_TYPE_OPTIONS = [
-  { value: 'bundle', label: 'Bundle' },
-  { value: 'carton', label: 'Carton' },
+  { value: 'container', label: 'Container' },
   { value: 'trolley', label: 'Trolley' },
-  { value: 'crate', label: 'Crate' },
-  { value: 'pieces', label: 'Pieces' },
 ];
+
+/** Types shown on the Container tab (excludes trolley). */
+export const CONTAINER_ONLY_TYPE_OPTIONS = CONTAINER_TYPE_OPTIONS.filter((opt) => opt.value !== 'trolley');
+
+/** Default tear weight (kg) by type. */
+export const CONTAINER_TYPE_TEAR_WEIGHT_DEFAULTS: Record<string, number> = {
+  bag: 0.412,
+  container: 1.98,
+  trolley: 4.12,
+};
 
 export const LABEL_TYPE_OPTIONS = [
   { value: 'fabric-roll', label: 'Fabric Roll' },

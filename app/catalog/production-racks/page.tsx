@@ -1,86 +1,68 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { toast, Toaster } from 'react-hot-toast';
-import * as XLSX from 'xlsx';
 import { useCatalogCrud } from '@/shared/hooks/useCatalogCrud';
 import { useCatalogListState } from '@/shared/hooks/useCatalogListState';
 import CatalogListShell from '@/shared/components/catalog/CatalogListShell';
 import { buildCatalogTableColumns, catalogHelpBlock } from '@/shared/components/catalog/catalogListHelpers';
 import { UiTableColumn } from '@/shared/components/ui';
-import { PRODUCTION_STOCK_TYPE_OPTIONS, STOCK_TYPE_OPTIONS } from '@/shared/constants/handkerchiefCatalog';
-import { PRODUCTION_FLOOR_OPTIONS, productionFloorLabel } from '@/shared/constants/productionFloors';
+import {
+  PRODUCTION_FLOOR_OPTIONS,
+  formatProductionRackCode,
+  nextProductionRackStart,
+  productionFloorLabel,
+} from '@/shared/constants/productionFloors';
 import {
   ProductionRack,
   createProductionRack,
   deleteProductionRack,
+  getProductionRack,
   listProductionRacks,
   updateProductionRack,
 } from '@/shared/services/phase3CatalogService';
 import { RackPrintItem } from '@/shared/utils/qzRackPrint';
 import { RackPrintSettingsModal } from '@/app/store/racks/RackPrintSettingsModal';
+import ProductionRackFormDrawer, {
+  ProductionRackCreateValues,
+  ProductionRackEditValues,
+  ProductionRackFormValues,
+} from './ProductionRackFormDrawer';
+import {
+  downloadProductionRackTemplate,
+  exportProductionRacks,
+  importProductionRacksFromBuffer,
+  stockTypeLabel,
+} from './productionRackExcel';
 import { productionRackPrintItem } from './productionRackPrint';
 
-interface ExcelRow {
-  'ID'?: string;
-  'Code'?: string;
-  'Name'?: string;
-  'Floor'?: string;
-  'Zone'?: string;
-  'Stock Type'?: string;
-  'Capacity'?: string | number;
-  'Barcode'?: string;
-  'Status'?: string;
+/**
+ * Type guard for bulk-create drawer payload.
+ */
+function isCreateValues(values: ProductionRackFormValues): values is ProductionRackCreateValues {
+  return 'count' in values;
 }
-
-const excelColWidths = [
-  { wch: 24 }, { wch: 14 }, { wch: 22 }, { wch: 10 }, { wch: 12 },
-  { wch: 16 }, { wch: 10 }, { wch: 16 }, { wch: 10 },
-];
-
-const stockTypeLabel = (value?: string) =>
-  PRODUCTION_STOCK_TYPE_OPTIONS.find((o) => o.value === value)?.label ||
-  STOCK_TYPE_OPTIONS.find((o) => o.value === value)?.label ||
-  value ||
-  '—';
-
-const parseStockType = (raw: string): ProductionRack['stockType'] | undefined => {
-  const trimmed = raw.trim().toLowerCase();
-  if (!trimmed || trimmed === 'fabric') return undefined;
-  const byValue = PRODUCTION_STOCK_TYPE_OPTIONS.find((o) => o.value.toLowerCase() === trimmed);
-  if (byValue) return byValue.value as ProductionRack['stockType'];
-  const byLabel = PRODUCTION_STOCK_TYPE_OPTIONS.find((o) => o.label.toLowerCase() === trimmed);
-  if (byLabel) return byLabel.value as ProductionRack['stockType'];
-  return undefined;
-};
-
-const toExportRow = (rack: ProductionRack) => ({
-  'ID': rack.id,
-  'Code': rack.code || '',
-  'Name': rack.name,
-  'Floor': rack.floor || '',
-  'Zone': rack.zone || '',
-  'Stock Type': stockTypeLabel(rack.stockType),
-  'Capacity': rack.capacity ?? '',
-  'Barcode': rack.barcode || '',
-  'Status': rack.status,
-});
 
 const dataColumns: UiTableColumn<ProductionRack>[] = [
   { key: 'code', label: 'Code', render: (row) => <span className="font-bold text-gray-900">{row.code}</span> },
-  { key: 'name', label: 'Name', render: (row) => row.name },
   { key: 'floor', label: 'Floor', render: (row) => productionFloorLabel(row.floor) || row.floor || '—' },
   { key: 'zone', label: 'Zone', render: (row) => row.zone || '—' },
   { key: 'stockType', label: 'Stock Type', render: (row) => stockTypeLabel(row.stockType) },
-  { key: 'capacity', label: 'Capacity', render: (row) => row.capacity ?? '—' },
 ];
 
 export default function ProductionRacksPage() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const { canCreate, canUpdate, canDelete, canImport, guardDelete } = useCatalogCrud('production-racks');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [filterFloor, setFilterFloor] = useState('');
   const [printQueue, setPrintQueue] = useState<RackPrintItem[] | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerMode, setDrawerMode] = useState<'create' | 'edit'>('create');
+  const [editing, setEditing] = useState<ProductionRack | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const fetchRacks = useCallback(
     async (params: { page: number; limit: number; search: string }) => {
@@ -108,6 +90,135 @@ export default function ProductionRacksPage() {
     list.setCurrentPage(1);
     list.clearSelection();
   }, [filterFloor]);
+
+  /** Opens drawer from `?drawer=add|edit&id=` deep links. */
+  useEffect(() => {
+    const drawer = searchParams.get('drawer');
+    if (!drawer) return;
+
+    const clearDrawerParams = () => {
+      const next = new URLSearchParams(searchParams.toString());
+      next.delete('drawer');
+      next.delete('id');
+      const qs = next.toString();
+      router.replace(qs ? `/catalog/production-racks?${qs}` : '/catalog/production-racks');
+    };
+
+    if (drawer === 'add' && canCreate) {
+      setEditing(null);
+      setDrawerMode('create');
+      setDrawerOpen(true);
+      clearDrawerParams();
+      return;
+    }
+
+    if (drawer === 'edit' && canUpdate) {
+      const id = searchParams.get('id');
+      if (!id) {
+        clearDrawerParams();
+        return;
+      }
+      const row = list.rows.find((r) => r.id === id);
+      if (row) {
+        setEditing(row);
+        setDrawerMode('edit');
+        setDrawerOpen(true);
+        clearDrawerParams();
+        return;
+      }
+      void (async () => {
+        try {
+          const data = await getProductionRack(id);
+          setEditing(data);
+          setDrawerMode('edit');
+          setDrawerOpen(true);
+        } catch {
+          toast.error('Failed to load production rack');
+        } finally {
+          clearDrawerParams();
+        }
+      })();
+    }
+  }, [searchParams, canCreate, canUpdate, list.rows, router]);
+
+  /**
+   * Opens the bulk-create drawer.
+   */
+  const openAdd = () => {
+    setEditing(null);
+    setDrawerMode('create');
+    setDrawerOpen(true);
+  };
+
+  /**
+   * Opens the edit drawer for a row.
+   */
+  const openEdit = (row: ProductionRack) => {
+    setEditing(row);
+    setDrawerMode('edit');
+    setDrawerOpen(true);
+  };
+
+  /**
+   * Saves edit, or bulk-creates ST-{floorCode}-{block}-{nnn} racks.
+   */
+  const handleDrawerSubmit = async (values: ProductionRackFormValues) => {
+    setSaving(true);
+    try {
+      if (drawerMode === 'edit' && editing && !isCreateValues(values)) {
+        const edit = values as ProductionRackEditValues;
+        await updateProductionRack(editing.id, {
+          code: edit.code,
+          name: edit.code,
+          floor: edit.floor,
+          zone: edit.zone,
+          stockType: edit.stockType || undefined,
+          status: edit.status,
+        });
+        toast.success('Production rack updated');
+      } else if (isCreateValues(values)) {
+        const existing = await listProductionRacks({ page: 1, limit: 100000, floor: values.floor });
+        const start = nextProductionRackStart(
+          existing.results.map((r) => r.code || ''),
+          values.floor,
+          values.block,
+        );
+        let created = 0;
+        let failed = 0;
+        for (let i = 0; i < values.count; i++) {
+          const code = formatProductionRackCode(values.floor, values.block, start + i);
+          if (!code) {
+            failed++;
+            continue;
+          }
+          try {
+            await createProductionRack({
+              code,
+              name: code,
+              floor: values.floor,
+              zone: `${values.block}`,
+              stockType: values.stockType,
+              status: 'active',
+            });
+            created++;
+          } catch {
+            failed++;
+          }
+        }
+        if (created > 0) {
+          toast.success(`Created ${created} rack${created === 1 ? '' : 's'}`);
+        }
+        if (failed > 0) toast.error(`Failed to create ${failed}`);
+      }
+      setDrawerOpen(false);
+      setEditing(null);
+      list.refresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to save rack');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const hasActiveFilters = Boolean(filterFloor);
   const filterFieldClass =
@@ -154,33 +265,7 @@ export default function ProductionRacksPage() {
 
   const handleExportTemplate = () => {
     try {
-      const sampleData = [
-        {
-          'Code': 'R-A1-01',
-          'Name': 'Fabric Rack A1-01',
-          'Floor': 'Ground',
-          'Zone': 'A',
-          'Stock Type': 'Fabric',
-          'Capacity': 50,
-          'Barcode': 'RACK-A1-01',
-          'Status': 'active',
-        },
-        {
-          'Code': 'R-B2-03',
-          'Name': 'WIP Rack B2-03',
-          'Floor': '1',
-          'Zone': 'B',
-          'Stock Type': 'WIP Bundle',
-          'Capacity': 30,
-          'Barcode': 'RACK-B2-03',
-          'Status': 'active',
-        },
-      ];
-      const ws = XLSX.utils.json_to_sheet(sampleData);
-      ws['!cols'] = excelColWidths;
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'Storage Rack Template');
-      XLSX.writeFile(wb, 'storage_rack_import_template.xlsx');
+      downloadProductionRackTemplate();
       toast.success('Template downloaded successfully');
     } catch (err) {
       console.error('Error creating template:', err);
@@ -190,13 +275,7 @@ export default function ProductionRacksPage() {
 
   const handleExport = async () => {
     try {
-      const data = await listProductionRacks({ page: 1, limit: 100000 });
-      const exportData = data.results.map(toExportRow);
-      const ws = XLSX.utils.json_to_sheet(exportData);
-      ws['!cols'] = excelColWidths;
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'Storage Racks');
-      XLSX.writeFile(wb, `storage_racks_${new Date().toISOString().split('T')[0]}.xlsx`);
+      await exportProductionRacks();
       toast.success('Storage racks exported successfully');
     } catch (err) {
       console.error('Error exporting storage racks:', err);
@@ -210,73 +289,17 @@ export default function ProductionRacksPage() {
     list.setImportProgress(0);
     const loadingToast = toast.loading('Importing storage racks...');
     try {
-      const reader = new FileReader();
-      reader.onload = async (ev) => {
-        try {
-          const workbook = XLSX.read(ev.target?.result, { type: 'array' });
-          const worksheet = workbook.Sheets[workbook.SheetNames[0]];
-          const jsonData = XLSX.utils.sheet_to_json(worksheet) as ExcelRow[];
-          let successCount = 0;
-          let errorCount = 0;
-
-          const allData = await listProductionRacks({ page: 1, limit: 100000 });
-          const allRacks = allData.results;
-
-          for (let i = 0; i < jsonData.length; i++) {
-            const row = jsonData[i];
-            try {
-              const code = (row['Code'] || '').toString().trim();
-              const name = (row['Name'] || '').toString().trim();
-              if (!code || !name) throw new Error('Missing required fields');
-
-              const capacityRaw = row['Capacity'];
-              const capacity =
-                capacityRaw === undefined || capacityRaw === ''
-                  ? undefined
-                  : parseInt(capacityRaw.toString(), 10);
-
-              const payload = {
-                code,
-                name,
-                floor: (row['Floor'] || '').toString().trim(),
-                zone: (row['Zone'] || '').toString().trim(),
-                stockType: parseStockType((row['Stock Type'] || '').toString()),
-                capacity: capacity !== undefined && !isNaN(capacity) ? capacity : undefined,
-                barcode: (row['Barcode'] || '').toString().trim(),
-                status: (row['Status']?.toString()?.toLowerCase() === 'active' ? 'active' : 'inactive') as
-                  | 'active'
-                  | 'inactive',
-              };
-
-              let rackId = row['ID']?.toString().trim();
-              if (!rackId) {
-                const found = allRacks.find(
-                  (r) => r.code.trim().toLowerCase() === code.toLowerCase()
-                );
-                if (found) rackId = found.id;
-              }
-
-              if (rackId) await updateProductionRack(rackId, payload);
-              else await createProductionRack(payload);
-              successCount++;
-            } catch {
-              errorCount++;
-            }
-            list.setImportProgress(Math.round(((i + 1) / jsonData.length) * 100));
-          }
-
+      const buffer = await file.arrayBuffer();
+      const { successCount, errorCount } = await importProductionRacksFromBuffer(buffer, {
+        setProgress: list.setImportProgress,
+        onDone: () => {
           if (fileInputRef.current) fileInputRef.current.value = '';
-          list.setImportProgress(null);
-          toast.dismiss(loadingToast);
-          if (successCount > 0) toast.success(`Successfully imported/updated ${successCount} storage racks`);
-          if (errorCount > 0) toast.error(`Failed to import/update ${errorCount} storage racks`);
           list.refresh();
-        } catch {
-          list.setImportProgress(null);
-          toast.error('Failed to process import file', { id: loadingToast });
-        }
-      };
-      reader.readAsArrayBuffer(file);
+        },
+      });
+      toast.dismiss(loadingToast);
+      if (successCount > 0) toast.success(`Successfully imported/updated ${successCount} storage racks`);
+      if (errorCount > 0) toast.error(`Failed to import/update ${errorCount} storage racks`);
     } catch {
       list.setImportProgress(null);
       toast.error('Failed to import storage racks', { id: loadingToast });
@@ -309,9 +332,20 @@ export default function ProductionRacksPage() {
     basePath: '/catalog/production-racks',
     canUpdate,
     canDelete,
+    onEdit: openEdit,
     onDelete: handleDelete,
     onPrint: (row) => openPrint([row]),
   });
+
+  const drawerInitial = editing
+    ? {
+        code: editing.code || '',
+        floor: editing.floor || '',
+        zone: editing.zone || '',
+        stockType: (editing.stockType || '') as ProductionRackEditValues['stockType'],
+        status: (editing.status || 'active') as 'active' | 'inactive',
+      }
+    : undefined;
 
   return (
     <>
@@ -331,9 +365,9 @@ export default function ProductionRacksPage() {
           'Production Racks',
           'Racks used on the production floor for bundles, pieces, QC, alteration, and packing. Fabric roll racks live under Store → Fabric storage.',
           [
-            'Search, paginate, and export floor racks',
-            'Import via Excel (upsert by ID or code)',
-            'Add, edit, or delete production racks',
+            'Add/edit open in a side drawer',
+            'Codes auto as ST-{floorCode}-{block}-{nnn} e.g. ST-VTC-01-001',
+            'Search, paginate, export, and import via Excel',
           ]
         )}
         canImport={canImport}
@@ -344,7 +378,7 @@ export default function ProductionRacksPage() {
         onExportTemplate={handleExportTemplate}
         onExport={handleExport}
         canCreate={canCreate}
-        addHref="/catalog/production-racks/add"
+        onAddClick={openAdd}
         addLabel="Add Rack"
         extraToolbarActions={(
           <>
@@ -430,6 +464,17 @@ export default function ProductionRacksPage() {
         onPageChange={list.setCurrentPage}
         emptyIcon="ri-archive-line"
         emptyAddLabel="Add First Rack"
+      />
+      <ProductionRackFormDrawer
+        open={drawerOpen}
+        mode={drawerMode}
+        initial={drawerInitial}
+        saving={saving}
+        onClose={() => {
+          setDrawerOpen(false);
+          setEditing(null);
+        }}
+        onSubmit={handleDrawerSubmit}
       />
       {printQueue ? (
         <RackPrintSettingsModal racks={printQueue} onClose={() => setPrintQueue(null)} />

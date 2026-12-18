@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { PurchaseOrderLine, PurchaseOrderRow } from '@/shared/services/factoryApi';
-import { PackingCarton, TransitPackEntry } from './markInTransitModel';
+import { lineQuantitiesFromCartons, PackingCarton, TransitPackEntry } from './markInTransitModel';
 import { cartonQuantity, ParsedPackingList, measurementName, sameMeasurement, totalsFromCartons } from './packingListPdf';
 
 const cell = 'border border-gray-300 px-2 py-1.5 text-left text-[10px] font-bold uppercase tracking-wider text-gray-700';
@@ -146,6 +146,7 @@ export function PackingListPdfPreview({
     const totals = totalsFromCartons(cartons);
     const packed = cartonQuantity(cartons);
     const lineIds = totals.lineIds.length ? totals.lineIds : entry.lineIds;
+    const lineQuantities = lineQuantitiesFromCartons(cartons);
     onApply({
       packingNumber: parsed.packingNumber || entry.packingNumber,
       courierName: pdfOrCurrent(parsed.transporter, entry.courierName),
@@ -163,9 +164,10 @@ export function PackingListPdfPreview({
       lrDate: '',
       cartons,
       lineIds,
+      lineQuantities,
       rolls: totals.rolls,
       weight: totals.weight,
-      quantity: packed > 0 ? String(packed) : entry.quantity,
+      quantity: packed > 0 ? String(packed) : '',
     });
   };
 

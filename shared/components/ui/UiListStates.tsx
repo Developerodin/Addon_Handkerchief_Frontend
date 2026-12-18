@@ -28,6 +28,7 @@ export interface UiListEmptyProps {
   icon?: string;
   canCreate?: boolean;
   addHref?: string;
+  onAddClick?: () => void;
   addLabel?: string;
 }
 
@@ -36,6 +37,7 @@ export function UiListEmpty({
   icon = 'ri-stack-line',
   canCreate,
   addHref,
+  onAddClick,
   addLabel,
 }: UiListEmptyProps) {
   return (
@@ -44,10 +46,16 @@ export function UiListEmpty({
         <i className={icon} aria-hidden />
       </div>
       <h3 className="ui-list-state__title">{title}</h3>
-      {canCreate && addHref ? (
-        <UiButton variant="primary" href={addHref} icon="ri-add-line" className="mt-3">
-          {addLabel}
-        </UiButton>
+      {canCreate && (onAddClick || addHref) ? (
+        onAddClick ? (
+          <UiButton variant="primary" icon="ri-add-line" className="mt-3" onClick={onAddClick}>
+            {addLabel}
+          </UiButton>
+        ) : (
+          <UiButton variant="primary" href={addHref} icon="ri-add-line" className="mt-3">
+            {addLabel}
+          </UiButton>
+        )
       ) : null}
     </div>
   );

@@ -5,7 +5,9 @@ import { useCatalogCrud, CatalogSegment } from '@/shared/hooks/useCatalogCrud';
 
 interface CatalogRowActionsProps {
   segment: CatalogSegment;
-  editHref: string;
+  editHref?: string;
+  /** Prefer over editHref when edit opens a drawer/modal. */
+  onEdit?: () => void;
   onDelete: () => void;
   onReplicate?: () => void;
   onPrint?: () => void;
@@ -17,6 +19,7 @@ interface CatalogRowActionsProps {
 export default function CatalogRowActions({
   segment,
   editHref,
+  onEdit,
   onDelete,
   onReplicate,
   onPrint,
@@ -30,9 +33,13 @@ export default function CatalogRowActions({
 
   return (
     <div className="flex items-center justify-end gap-1 opacity-80 group-hover:opacity-100 transition-opacity">
-      {canUpdate && (
-        <UiIconButton href={editHref} icon="ri-pencil-line" tone="edit" title="Edit" aria-label="Edit" />
-      )}
+      {canUpdate && (onEdit || editHref) ? (
+        onEdit ? (
+          <UiIconButton icon="ri-pencil-line" tone="edit" title="Edit" aria-label="Edit" onClick={onEdit} />
+        ) : (
+          <UiIconButton href={editHref} icon="ri-pencil-line" tone="edit" title="Edit" aria-label="Edit" />
+        )
+      ) : null}
       {onPrint && (
         <UiIconButton
           icon="ri-barcode-line"

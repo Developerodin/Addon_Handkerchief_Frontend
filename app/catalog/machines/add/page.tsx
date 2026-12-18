@@ -1,26 +1,40 @@
 "use client"
-import React, { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { toast, Toaster } from 'react-hot-toast';
 import RequireCrudPermission from '@/shared/components/auth/RequireCrudPermission';
 import { CatalogMasterFormPage } from '@/shared/components/catalog/CatalogMasterFormPage';
 import { UiFormFooter } from '@/shared/components/ui';
-import { EQUIPMENT_ROLE_OPTIONS, PRODUCTION_FLOOR_OPTIONS } from '@/shared/constants/productionFloors';
+import {
+  EQUIPMENT_ROLE_OPTIONS,
+  PRODUCTION_FLOOR_OPTIONS,
+  equipmentCodePrefix,
+  joinEquipmentCode,
+} from '@/shared/constants/productionFloors';
 import { userService, type User } from '@/shared/services/userService';
 import { createMachine, listWorkers, type Worker } from '@/shared/services/phase3CatalogService';
+import { EquipmentCodeField } from '../EquipmentCodeField';
+
+/**
+ * Resolves initial equipment role from `?role=` query (machine|table).
+ */
+function roleFromQuery(raw: string | null): 'machine' | 'table' {
+  return raw === 'table' ? 'table' : 'machine';
+}
 
 const AddMachinePage = () => {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const initialRole = roleFromQuery(searchParams.get('role'));
   const [isLoading, setIsLoading] = useState(false);
   const [users, setUsers] = useState<User[]>([]);
   const [workers, setWorkers] = useState<Worker[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(true);
   const [formData, setFormData] = useState({
-    name: '',
-    code: '',
+    codeSuffix: '',
     makeModel: '',
     floor: '',
-    equipmentRole: 'machine' as 'machine' | 'table',
+    equipmentRole: initialRole as 'machine' | 'table',
     capacityPerShift: '',
     maintenanceIntervalMonths: '',
     lastMaintenanceDate: '',
@@ -30,6 +44,10 @@ const AddMachinePage = () => {
     assignedOperator: '',
     status: 'active' as 'active' | 'inactive',
   });
+
+  const isTable = formData.equipmentRole === 'table';
+  const entityLabel = isTable ? 'Table' : 'Machine';
+  const codePrefix = equipmentCodePrefix(formData.floor, formData.equipmentRole);
 
   useEffect(() => {
     const loadLookups = async () => {
@@ -41,7 +59,7 @@ const AddMachinePage = () => {
         setUsers(userRes.results || userRes.users || []);
         setWorkers(workerRes.results || []);
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : 'Failed to load machine lookups');
+        toast.error(error instanceof Error ? error.message : 'Failed to load equipment lookups');
       } finally {
         setLoadingUsers(false);
       }
@@ -59,23 +77,40 @@ const AddMachinePage = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!formData.name.trim()) {
-      alert('Name is required');
+    if (!formData.floor.trim()) {
+      alert('Production floor is required');
+      return;
+    }
+
+    const code = joinEquipmentCode(codePrefix, formData.codeSuffix);
+    if (!code.trim() || !formData.codeSuffix.trim()) {
+      alert('Enter the code suffix after the floor prefix');
       return;
     }
 
     const capacityPerShift = formData.capacityPerShift.trim()
       ? parseInt(formData.capacityPerShift, 10)
       : undefined;
-    const maintenanceIntervalMonths = formData.maintenanceIntervalMonths.trim()
-      ? parseInt(formData.maintenanceIntervalMonths, 10)
-      : undefined;
 
-    if (formData.capacityPerShift.trim() && (isNaN(capacityPerShift!) || capacityPerShift! < 0)) {
+    if (isTable) {
+      if (capacityPerShift === undefined || isNaN(capacityPerShift) || capacityPerShift < 0) {
+        alert('Capacity per shift is required for tables');
+        return;
+      }
+    } else if (formData.capacityPerShift.trim() && (isNaN(capacityPerShift!) || capacityPerShift! < 0)) {
       alert('Capacity per shift must be a valid number (0 or greater)');
       return;
     }
-    if (formData.maintenanceIntervalMonths.trim() && (isNaN(maintenanceIntervalMonths!) || maintenanceIntervalMonths! < 0)) {
+
+    const maintenanceIntervalMonths = !isTable && formData.maintenanceIntervalMonths.trim()
+      ? parseInt(formData.maintenanceIntervalMonths, 10)
+      : undefined;
+
+    if (
+      !isTable &&
+      formData.maintenanceIntervalMonths.trim() &&
+      (isNaN(maintenanceIntervalMonths!) || maintenanceIntervalMonths! < 0)
+    ) {
       alert('Maintenance interval must be a valid number (0 or greater)');
       return;
     }
@@ -83,70 +118,51 @@ const AddMachinePage = () => {
     try {
       setIsLoading(true);
       await createMachine({
-        name: formData.name.trim(),
-        code: formData.code.trim(),
-        makeModel: formData.makeModel.trim(),
+        code,
+        makeModel: isTable ? '' : formData.makeModel.trim(),
         floor: formData.floor.trim(),
         equipmentRole: formData.equipmentRole,
         capacityPerShift,
-        maintenanceIntervalMonths,
-        lastMaintenanceDate: formData.lastMaintenanceDate || null,
-        nextMaintenanceDate: formData.nextMaintenanceDate || null,
-        maintenanceNotes: formData.maintenanceNotes.trim(),
+        maintenanceIntervalMonths: isTable ? undefined : maintenanceIntervalMonths,
+        lastMaintenanceDate: isTable ? null : (formData.lastMaintenanceDate || null),
+        nextMaintenanceDate: isTable ? null : (formData.nextMaintenanceDate || null),
+        maintenanceNotes: isTable ? '' : formData.maintenanceNotes.trim(),
         assignedSupervisor: formData.assignedSupervisor || null,
         assignedOperator: formData.assignedOperator || null,
         status: formData.status,
       });
-      toast.success('Machine created successfully');
-      router.push('/catalog/machines');
+      toast.success(`${entityLabel} created successfully`);
+      router.push(`/catalog/machines?tab=${formData.equipmentRole}`);
     } catch (err) {
-      console.error('Error creating machine:', err);
-      alert(err instanceof Error ? err.message : 'Failed to create machine');
+      console.error('Error creating equipment:', err);
+      alert(err instanceof Error ? err.message : `Failed to create ${entityLabel.toLowerCase()}`);
     } finally {
       setIsLoading(false);
     }
   };
 
+  const title = useMemo(() => `Add ${entityLabel}`, [entityLabel]);
+
   return (
     <>
       <Toaster position="top-right" />
       <CatalogMasterFormPage
-        seoTitle="Add Machine"
-        title="Add Machine"
-        listHref="/catalog/machines"
-        listLabel="Machines"
+        seoTitle={title}
+        title={title}
+        listHref={`/catalog/machines?tab=${formData.equipmentRole}`}
+        listLabel="Equipment"
         currentLabel="Add"
       >
         <form onSubmit={handleSubmit}>
           <div className="form-group">
-            <label htmlFor="name" className="form-label required">Name</label>
-            <input type="text" id="name" name="name" className="form-control" placeholder="Machine name" value={formData.name} onChange={handleInputChange} required />
-          </div>
-          <div className="form-group">
-            <label htmlFor="code" className="form-label">Code</label>
-            <input type="text" id="code" name="code" className="form-control" placeholder="Machine code" value={formData.code} onChange={handleInputChange} />
-          </div>
-          <div className="form-group">
-            <label htmlFor="makeModel" className="form-label">Make / Model</label>
-            <input type="text" id="makeModel" name="makeModel" className="form-control" placeholder="Make and model" value={formData.makeModel} onChange={handleInputChange} />
-          </div>
-          <div className="form-group">
-            <label htmlFor="floor" className="form-label">Production floor</label>
-            <select id="floor" name="floor" className="form-select" value={formData.floor} onChange={handleInputChange}>
-              <option value="">Select floor</option>
-              {PRODUCTION_FLOOR_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>{opt.label}</option>
-              ))}
-            </select>
-          </div>
-          <div className="form-group">
-            <label htmlFor="equipmentRole" className="form-label">Equipment type</label>
+            <label htmlFor="equipmentRole" className="form-label required">Equipment type</label>
             <select
               id="equipmentRole"
               name="equipmentRole"
               className="form-select"
               value={formData.equipmentRole}
               onChange={handleInputChange}
+              aria-label="Equipment type"
             >
               {EQUIPMENT_ROLE_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -154,25 +170,109 @@ const AddMachinePage = () => {
             </select>
           </div>
           <div className="form-group">
-            <label htmlFor="capacityPerShift" className="form-label">Capacity Per Shift</label>
-            <input type="number" id="capacityPerShift" name="capacityPerShift" className="form-control" min="0" placeholder="Units per shift" value={formData.capacityPerShift} onChange={handleInputChange} />
+            <label htmlFor="floor" className="form-label required">Production floor</label>
+            <select
+              id="floor"
+              name="floor"
+              className="form-select"
+              value={formData.floor}
+              onChange={handleInputChange}
+              required
+              aria-required="true"
+            >
+              <option value="">Select floor</option>
+              {PRODUCTION_FLOOR_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
+            </select>
           </div>
+          <EquipmentCodeField
+            prefix={codePrefix}
+            suffix={formData.codeSuffix}
+            onSuffixChange={(codeSuffix) => setFormData((prev) => ({ ...prev, codeSuffix }))}
+            entityLabel={entityLabel}
+          />
+          {!isTable ? (
+            <div className="form-group">
+              <label htmlFor="makeModel" className="form-label">Make / Model</label>
+              <input
+                type="text"
+                id="makeModel"
+                name="makeModel"
+                className="form-control"
+                placeholder="Make and model"
+                value={formData.makeModel}
+                onChange={handleInputChange}
+              />
+            </div>
+          ) : null}
           <div className="form-group">
-            <label htmlFor="maintenanceIntervalMonths" className="form-label">Maintenance Interval (Months)</label>
-            <input type="number" id="maintenanceIntervalMonths" name="maintenanceIntervalMonths" className="form-control" min="0" value={formData.maintenanceIntervalMonths} onChange={handleInputChange} />
+            <label htmlFor="capacityPerShift" className={`form-label${isTable ? ' required' : ''}`}>
+              Capacity Per Shift
+            </label>
+            <input
+              type="number"
+              id="capacityPerShift"
+              name="capacityPerShift"
+              className="form-control"
+              min="0"
+              placeholder="Units per shift"
+              value={formData.capacityPerShift}
+              onChange={handleInputChange}
+              required={isTable}
+              aria-required={isTable}
+            />
           </div>
-          <div className="form-group">
-            <label htmlFor="lastMaintenanceDate" className="form-label">Last Maintenance Date</label>
-            <input type="date" id="lastMaintenanceDate" name="lastMaintenanceDate" className="form-control" value={formData.lastMaintenanceDate} onChange={handleInputChange} />
-          </div>
-          <div className="form-group">
-            <label htmlFor="nextMaintenanceDate" className="form-label">Next Maintenance Date</label>
-            <input type="date" id="nextMaintenanceDate" name="nextMaintenanceDate" className="form-control" value={formData.nextMaintenanceDate} onChange={handleInputChange} />
-          </div>
-          <div className="form-group md:col-span-2">
-            <label htmlFor="maintenanceNotes" className="form-label">Maintenance Notes</label>
-            <textarea id="maintenanceNotes" name="maintenanceNotes" className="form-control" placeholder="Maintenance notes" value={formData.maintenanceNotes} onChange={handleInputChange} rows={3} />
-          </div>
+          {!isTable ? (
+            <>
+              <div className="form-group">
+                <label htmlFor="maintenanceIntervalMonths" className="form-label">Maintenance Interval (Months)</label>
+                <input
+                  type="number"
+                  id="maintenanceIntervalMonths"
+                  name="maintenanceIntervalMonths"
+                  className="form-control"
+                  min="0"
+                  value={formData.maintenanceIntervalMonths}
+                  onChange={handleInputChange}
+                />
+              </div>
+              <div className="form-group">
+                <label htmlFor="lastMaintenanceDate" className="form-label">Last Maintenance Date</label>
+                <input
+                  type="date"
+                  id="lastMaintenanceDate"
+                  name="lastMaintenanceDate"
+                  className="form-control"
+                  value={formData.lastMaintenanceDate}
+                  onChange={handleInputChange}
+                />
+              </div>
+              <div className="form-group">
+                <label htmlFor="nextMaintenanceDate" className="form-label">Next Maintenance Date</label>
+                <input
+                  type="date"
+                  id="nextMaintenanceDate"
+                  name="nextMaintenanceDate"
+                  className="form-control"
+                  value={formData.nextMaintenanceDate}
+                  onChange={handleInputChange}
+                />
+              </div>
+              <div className="form-group md:col-span-2">
+                <label htmlFor="maintenanceNotes" className="form-label">Maintenance Notes</label>
+                <textarea
+                  id="maintenanceNotes"
+                  name="maintenanceNotes"
+                  className="form-control"
+                  placeholder="Maintenance notes"
+                  value={formData.maintenanceNotes}
+                  onChange={handleInputChange}
+                  rows={3}
+                />
+              </div>
+            </>
+          ) : null}
           <div className="form-group">
             <label htmlFor="assignedSupervisor" className="form-label">Assigned Supervisor</label>
             <select
@@ -218,9 +318,9 @@ const AddMachinePage = () => {
             </select>
           </div>
           <UiFormFooter
-            submitLabel="Save Machine"
+            submitLabel={`Save ${entityLabel}`}
             isLoading={isLoading}
-            onCancel={() => router.push('/catalog/machines')}
+            onCancel={() => router.push(`/catalog/machines?tab=${formData.equipmentRole}`)}
           />
         </form>
       </CatalogMasterFormPage>

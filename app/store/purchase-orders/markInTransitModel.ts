@@ -73,6 +73,8 @@ export interface TransitPackEntry {
   key: string;
   id?: string;
   lineIds: string[];
+  /** Shipment qty per PO line. Total qty is the sum of these (or carton rows). */
+  lineQuantities: Record<string, string>;
   packingNumber: string;
   courierName: string;
   courierNumber: string;
@@ -113,6 +115,7 @@ export function emptyTransitEntry(order: PurchaseOrderRow | null): TransitPackEn
   return {
     key: `pack-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     lineIds: [],
+    lineQuantities: {},
     packingNumber: '',
     courierName: '',
     courierNumber: '',
@@ -136,6 +139,41 @@ export function emptyTransitEntry(order: PurchaseOrderRow | null): TransitPackEn
     files: [],
     savedFiles: [],
   };
+}
+
+/**
+ * Sum of manual shipment quantities for the selected PO lines.
+ */
+export function sumLineQuantities(lineIds: string[], lineQuantities: Record<string, string>): number {
+  return lineIds.reduce((sum, id) => sum + (Number(lineQuantities[id]) || 0), 0);
+}
+
+/**
+ * Per-line shipment qty derived from carton rows on a packing-list PDF.
+ */
+export function lineQuantitiesFromCartons(cartons: PackingCarton[]): Record<string, string> {
+  const totals: Record<string, number> = {};
+  for (const row of cartons) {
+    if (!row.lineId) continue;
+    totals[row.lineId] = (totals[row.lineId] || 0) + (Number(row.totalQty) || 0);
+  }
+  return Object.fromEntries(Object.entries(totals).map(([id, qty]) => [id, String(qty)]));
+}
+
+/**
+ * Auto total qty string: carton sum when present, otherwise sum of manual line qtys.
+ */
+export function autoTransitQuantity(
+  lineIds: string[],
+  lineQuantities: Record<string, string>,
+  cartons: PackingCarton[]
+): string {
+  if (cartons.length) {
+    const packed = cartons.reduce((sum, row) => sum + (Number(row.totalQty) || 0), 0);
+    return packed > 0 ? String(packed) : '';
+  }
+  const total = sumLineQuantities(lineIds, lineQuantities);
+  return total > 0 ? String(total) : '';
 }
 
 function cartonText(value: number | string | undefined): string {
@@ -173,13 +211,27 @@ function cartonFromSaved(row: NonNullable<PackingListRow['cartons']>[number]): P
 }
 
 /**
+ * Prefills per-line shipment qty from cartons, or the saved total when only one line.
+ */
+function lineQuantitiesFromSaved(row: PackingListRow, cartons: PackingCarton[]): Record<string, string> {
+  if (cartons.length) return lineQuantitiesFromCartons(cartons);
+  const ids = row.lineIds || [];
+  if (ids.length === 1 && row.quantity != null) return { [ids[0]]: String(row.quantity) };
+  return {};
+}
+
+/**
  * Turns a saved packing list into a drawer row so a later open is prefilled.
  */
 export function entryFromPackingList(row: PackingListRow): TransitPackEntry {
+  const cartons = (row.cartons || []).map(cartonFromSaved);
+  const lineIds = row.lineIds || [];
+  const lineQuantities = lineQuantitiesFromSaved(row, cartons);
   return {
     key: row.id,
     id: row.id,
-    lineIds: row.lineIds || [],
+    lineIds,
+    lineQuantities,
     packingNumber: row.packingListCode || '',
     courierName: row.courierName || '',
     courierNumber: row.courierNumber || '',
@@ -189,7 +241,7 @@ export function entryFromPackingList(row: PackingListRow): TransitPackEntry {
     estimatedDelivery: (row.expectedDelivery || '').slice(0, 10),
     rolls: String(row.rolls || row.boxes || 0),
     weight: row.weight == null ? '0.00' : String(row.weight),
-    quantity: row.quantity == null ? '' : String(row.quantity),
+    quantity: autoTransitQuantity(lineIds, lineQuantities, cartons) || (row.quantity == null ? '' : String(row.quantity)),
     notes: row.notes || '',
     millName: row.millName || '',
     consigneeName: row.consigneeName || '',
@@ -199,7 +251,7 @@ export function entryFromPackingList(row: PackingListRow): TransitPackEntry {
     division: row.division || '',
     lrNo: row.lrNo || '',
     lrDate: (row.lrDate || '').slice(0, 10),
-    cartons: (row.cartons || []).map(cartonFromSaved),
+    cartons,
     files: [],
     savedFiles: (row.files || []).map((file) => ({
       url: file.url,
@@ -252,6 +304,15 @@ export function transitEntryError(
     return entry.cartons.length
       ? `${label}: enter a gross weight on the carton rows`
       : `${label}: weight must be greater than 0`;
+  }
+  if (!(Number(entry.quantity) > 0)) {
+    return entry.cartons.length
+      ? `${label}: enter quantity on the carton rows`
+      : `${label}: enter shipment qty for each selected PO line`;
+  }
+  if (!entry.cartons.length) {
+    const missing = entry.lineIds.some((id) => !(Number(entry.lineQuantities[id]) > 0));
+    if (missing) return `${label}: enter shipment qty for each selected PO line`;
   }
   return '';
 }

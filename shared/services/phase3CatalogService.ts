@@ -16,6 +16,9 @@ export interface CatalogQueryParams {
   status?: string;
   floor?: string;
   equipmentRole?: 'machine' | 'table';
+  type?: string;
+  /** Containers list tabs: non-trolley vs trolley. */
+  kind?: 'container' | 'trolley';
 }
 
 type IdRow = { id: string; _id?: string };
@@ -44,6 +47,8 @@ function createCatalogApi<T extends IdRow>(resourcePath: string) {
     if (params.status) searchParams.set('status', params.status);
     if (params.floor?.trim()) searchParams.set('floor', params.floor.trim());
     if (params.equipmentRole) searchParams.set('equipmentRole', params.equipmentRole);
+    if (params.type?.trim()) searchParams.set('type', params.type.trim());
+    if (params.kind) searchParams.set('kind', params.kind);
     const query = searchParams.toString();
     const response = await fetch(`${BASE}${query ? `?${query}` : ''}`, {
       headers: { Accept: 'application/json' },
@@ -107,8 +112,7 @@ export interface UserRef {
 
 export interface Machine {
   id: string;
-  name: string;
-  code?: string;
+  code: string;
   machineType?: string;
   makeModel?: string;
   department?: string;
@@ -177,9 +181,10 @@ export interface ProductionRack {
 
 export interface Container {
   id: string;
-  code: string;
+  code?: string;
   name: string;
-  type?: 'bundle' | 'carton' | 'trolley' | 'crate' | 'pieces';
+  type?: 'bag' | 'container' | 'trolley' | 'bundle' | 'carton' | 'crate' | 'pieces';
+  tearWeight?: number;
   capacity?: number;
   barcode?: string;
   department?: string;

@@ -137,7 +137,7 @@ export default function InlineCheckPage() {
                           setError('');
                         }}
                       >
-                        <span className="block text-[11px] font-bold text-gray-900">{machine.name || machine.code}</span>
+                        <span className="block text-[11px] font-bold text-gray-900">{machine.code}</span>
                         <span className="font-mono text-[10px] text-gray-600">{machine.barcode}</span>
                       </button>
                     );

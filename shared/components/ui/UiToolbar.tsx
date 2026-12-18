@@ -23,11 +23,15 @@ export interface UiToolbarProps {
   onExport?: () => void;
   canCreate?: boolean;
   addHref?: string;
+  /** Prefer over addHref when create opens a drawer/modal. */
+  onAddClick?: () => void;
   addLabel?: string;
   canDelete?: boolean;
   selectedCount?: number;
   onBulkDelete?: () => void;
   extraActions?: React.ReactNode;
+  /** Optional strip above the title row (e.g. Machine / Table tabs). */
+  header?: React.ReactNode;
   /** Extra row inside the same toolbar, under the title and actions. */
   footer?: React.ReactNode;
   className?: string;
@@ -49,16 +53,19 @@ export function UiToolbar({
   onExport,
   canCreate,
   addHref,
+  onAddClick,
   addLabel,
   canDelete,
   selectedCount = 0,
   onBulkDelete,
   extraActions,
+  header,
   footer,
   className,
 }: UiToolbarProps) {
   return (
     <div className={cn('p-[10px] catalog-list-toolbar', className)}>
+      {header ? <div className="mb-3">{header}</div> : null}
       <div className={cn('flex flex-wrap items-center justify-between gap-4', footer ? 'mb-3' : 'mb-6')}>
         <div className="flex items-center gap-2 min-w-0">
           <div className="ui-page-accent" />
@@ -105,10 +112,16 @@ export function UiToolbar({
               Delete ({selectedCount})
             </UiButton>
           ) : null}
-          {canCreate && addHref ? (
-            <UiButton variant="primary" href={addHref} icon="ri-add-line">
-              {addLabel || `Add ${title}`}
-            </UiButton>
+          {canCreate && (onAddClick || addHref) ? (
+            onAddClick ? (
+              <UiButton variant="primary" icon="ri-add-line" onClick={onAddClick}>
+                {addLabel || `Add ${title}`}
+              </UiButton>
+            ) : (
+              <UiButton variant="primary" href={addHref} icon="ri-add-line">
+                {addLabel || `Add ${title}`}
+              </UiButton>
+            )
           ) : null}
         </div>
       </div>

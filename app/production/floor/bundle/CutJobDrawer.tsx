@@ -14,7 +14,7 @@ import { factoryRequest } from '@/shared/services/factoryApi';
 import { listProductionRacks, Machine, ProductionRack } from '@/shared/services/phase3CatalogService';
 import { floorEquipmentFilter } from '@/shared/constants/productionFloors';
 import { loadFloorMachines } from '../shared/floorCatalogCache';
-import { racksOnFloor } from '../shared/floorStepUi';
+import { racksForFloor } from '../shared/floorStepUi';
 import { BundleLabel } from './BundleLabel';
 import { BundlePreview } from './BundlePreview';
 import { SINGLE_PIECE_BUNDLE_SIZE } from './bundleProjection';
@@ -156,7 +156,7 @@ export function CutJobDrawer({
     ])
       .then(([machineRows, rackPage]) => {
         setMachines(machineRows);
-        setRacks(rackPage.results || []);
+        setRacks(racksForFloor(rackPage.results || [], 'floor-check'));
       })
       .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Could not load tables'));
   }, [jobKey]);
@@ -171,7 +171,8 @@ export function CutJobDrawer({
 
   if (!piece && !placeBundle) return null;
 
-  const bundleRacks = racksOnFloor(racks, 'floor-check', 'bundles');
+  /** Bundles leave SPC onto floor-check racks (next stage inbound). */
+  const bundleRacks = racks;
   const totalGood = pieces.reduce((sum, row) => {
     const n = parseWhole((qtyByPiece[row.barcode] || emptyQty()).good);
     return sum + (Number.isNaN(n) ? 0 : n);

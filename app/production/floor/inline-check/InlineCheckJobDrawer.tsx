@@ -43,8 +43,8 @@ export function InlineCheckJobDrawer({
 
   useEffect(() => {
     if (!jobKey) return;
-    listProductionRacks({ page: 1, limit: 200, status: 'active' })
-      .then((page) => setRacks((page.results || []).filter((rack) => rack.stockType === 'bundles')))
+    listProductionRacks({ page: 1, limit: 200, status: 'active', floor: 'inline-check' })
+      .then((page) => setRacks((page.results || []).filter((rack) => rack.floor === 'inline-check')))
       .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Could not load racks'));
   }, [jobKey]);
 
@@ -108,6 +108,7 @@ export function InlineCheckJobDrawer({
         <DrawerPickField
           id="ilcRack"
           label="Put bundle on rack"
+          hint="Inline-check floor racks only. Racks from other floors are hidden."
           value={rackCode}
           onChange={setRackCode}
           searchPlaceholder="Search rack"

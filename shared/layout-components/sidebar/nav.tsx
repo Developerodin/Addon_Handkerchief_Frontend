@@ -328,7 +328,6 @@ const BaseMenuItems: any = [
       { title: "Embroidery", type: "link", path: "/production/floor/embroidery", active: false, selected: false },
       { title: "Thread cutting after embroidery", type: "link", path: "/production/floor/embroidery-thread-cut", active: false, selected: false },
       { title: "Sticker", type: "link", path: "/production/floor/sticker", active: false, selected: false },
-      { title: "Ironing after route", type: "link", path: "/production/floor/iron-after", active: false, selected: false },
       { title: "Final checking", type: "link", path: "/quality/final-checking", active: false, selected: false },
       // Packing is under sidebar "Packing & Dispatch" (same screen as /warehouse/packing).
       // { title: "Packing floor", type: "link", path: "/warehouse/packing", active: false, selected: false },
