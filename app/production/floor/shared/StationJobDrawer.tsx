@@ -14,12 +14,32 @@ import {
 } from '@/shared/components/factory/DrawerFields';
 import { factoryRequest } from '@/shared/services/factoryApi';
 import { Container, Machine, ProductionRack } from '@/shared/services/phase3CatalogService';
-import { floorEquipmentFilter } from '@/shared/constants/productionFloors';
+import {
+  floorEquipmentFilter,
+  POST_FINAL_QC_STAGES,
+  REMAINING_AFTER_FINAL_QC_FLOORS,
+  THROUGH_FINAL_QC_FLOORS,
+} from '@/shared/constants/productionFloors';
 import { loadFloorBundleContainers, loadFloorMachines, loadFloorStorageRacks } from './floorCatalogCache';
 import { BundleLabel, triggerBundleLabelPrint } from '@/shared/components/factory/BundleLabel';
 import type { FloorBundle } from './StationPage';
 
 const PIECE_FLOORS = new Set(['vertical-cut', 'selvage', 'half-moon', 'vertical-hem', 'single-piece-cutting']);
+
+/**
+ * Put-away racks for this station. After Final QC, only remaining-process floors.
+ */
+function placeRacksForStage(rows: ProductionRack[], stock: 'bundles' | 'packing', floorStage: string): ProductionRack[] {
+  const matching = rows.filter((rack) => rack.stockType === stock);
+  if (POST_FINAL_QC_STAGES.has(floorStage)) {
+    return matching.filter((rack) => {
+      const floor = rack.floor || '';
+      if (THROUGH_FINAL_QC_FLOORS.has(floor) || PIECE_FLOORS.has(floor)) return false;
+      return !floor || REMAINING_AFTER_FINAL_QC_FLOORS.has(floor);
+    });
+  }
+  return matching.filter((rack) => !PIECE_FLOORS.has(rack.floor || ''));
+}
 
 type StartMode = 'machine' | 'rack-machine' | 'none';
 type PlaceMode = 'bundles' | 'container' | 'count' | 'packing';
@@ -88,9 +108,7 @@ export function StationJobDrawer({
       const stock = place === 'packing' ? 'packing' : 'bundles';
       tasks.push(
         loadFloorStorageRacks().then((rows) => {
-          if (!cancelled) {
-            setRacks(rows.filter((rack) => rack.stockType === stock && !PIECE_FLOORS.has(rack.floor || '')));
-          }
+          if (!cancelled) setRacks(placeRacksForStage(rows, stock, floorStage));
         })
       );
     }
@@ -124,9 +142,10 @@ export function StationJobDrawer({
         method: 'POST',
         body: JSON.stringify({ bundleBarcodes: codes(), rackCode, machineBarcode: station }),
       });
-      setOnStation(true);
       setDestination('');
       await onChanged();
+      // Put away only from Received (already on station), not right after start.
+      onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not start');
     } finally {

@@ -114,12 +114,12 @@ export function HemJobDrawer({
           machineBarcode: machineBarcode.trim(),
         }),
       });
-      setStep('away');
       setDestination('');
       setDialog({
         kind: 'success',
         title: 'Piece is on the machine',
-        message: `${barcode} left the rack. Finish the hem, then put this piece on a single-piece rack.`,
+        message: `${barcode} left the rack. Finish the hem, then open it from Received to put away.`,
+        closeJob: true,
       });
       await onChanged();
     } catch (err) {
@@ -297,7 +297,10 @@ export function HemJobDrawer({
         run().catch(() => undefined);
       }}
       onClose={() => {
-        if (!loading) setDialog(null);
+        if (loading) return;
+        const closeJob = dialog?.kind === 'success' && dialog.closeJob;
+        setDialog(null);
+        if (closeJob) onClose();
       }}
     />
     </>

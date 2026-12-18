@@ -121,8 +121,8 @@ export default function FinalCheckingPage() {
     loadUpcoming().catch(() => undefined);
     listProductionRacks({ page: 1, limit: 200, status: 'active' })
       .then((page) => {
-        const packing = (page.results || []).filter((rack) => rack.stockType === 'packing');
-        setRacks(packing.length ? packing : page.results || []);
+        // Packing only — never fall back to early-floor racks (vertical cut → final QC).
+        setRacks((page.results || []).filter((rack) => rack.stockType === 'packing'));
       })
       .catch(() => undefined);
   }, [loadUpcoming]);

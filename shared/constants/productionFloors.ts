@@ -30,6 +30,47 @@ export function productionFloorLabel(code?: string): string {
   return PRODUCTION_FLOOR_OPTIONS.find((row) => row.value === code)?.label || code;
 }
 
+/**
+ * Floors from vertical cutting through Final QC.
+ * Post-FQC put-away must not offer these racks/tables.
+ */
+export const THROUGH_FINAL_QC_FLOORS = new Set([
+  'vertical-cut',
+  'selvage',
+  'half-moon',
+  'vertical-hem',
+  'single-piece-cutting',
+  'floor-check',
+  'horizontal-hem',
+  'inline-check',
+  'thread-cutting',
+  'final-qc',
+  'roll-validity',
+]);
+
+/**
+ * Station stages after Final QC (ironing → final checking / packing).
+ */
+export const POST_FINAL_QC_STAGES = new Set([
+  'iron',
+  'embroidery',
+  'embroidery-thread-cut',
+  'sticker',
+  'iron-after',
+  'final-checking',
+]);
+
+/** Floors allowed as put-away destinations after Final QC. */
+export const REMAINING_AFTER_FINAL_QC_FLOORS = new Set([
+  'iron',
+  'embroidery',
+  'embroidery-thread-cut',
+  'sticker',
+  'iron-after',
+  'final-checking',
+  'packing',
+]);
+
 /** Floors where either machine or table may be used (no equipmentRole API filter). */
 const FLOOR_ALLOWS_BOTH = new Set(['selvage', 'half-moon']);
 

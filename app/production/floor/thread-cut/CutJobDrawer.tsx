@@ -82,9 +82,10 @@ export function CutJobDrawer({
           machineBarcode: tableBarcode,
         }),
       });
-      setOnTable(true);
       setDestination('');
       await onChanged();
+      // Put away only from Received (already on table), not right after start.
+      onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not start');
     } finally {
