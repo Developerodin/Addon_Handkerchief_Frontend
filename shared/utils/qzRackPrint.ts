@@ -6,7 +6,7 @@
 
 import { connectQz, ensureQzPrinter, runQzExclusive, sendQzRaw } from '@/shared/utils/qzRollPrint';
 
-export type RackPaperSize = '4x6' | '6x4' | '1.96x2.75' | '50mm * 25mm' | '50mm * 70mm';
+export type RackPaperSize = '4x4' | '4x6' | '6x4' | '1.96x2.75' | '50mm * 25mm' | '50mm * 70mm';
 
 export interface RackPrintItem {
   rackCode: string;
@@ -67,6 +67,22 @@ interface QzPrinterApi {
  * Applies a paper-size preset. 50×25 uses one barcode per sticker and widens the page for each extra column.
  */
 export function settingsForPaperSize(size: RackPaperSize, current: RackPrintSettings): RackPrintSettings {
+  if (size === '4x4') {
+    return {
+      ...current,
+      paperSize: '4x4',
+      paperWidth: 812,
+      paperHeight: 812,
+      labelsPerPage: 1,
+      columnsPerRow: 1,
+      orientation: 'horizontal',
+      firstLabelTopMargin: 0,
+      rackCodeFontSize: 48,
+      detailsFontSize: 28,
+      barcodeHeight: 320,
+      barcodeWidth: 8,
+    };
+  }
   if (size === '4x6') {
     return { ...current, paperSize: '4x6', paperWidth: 812, paperHeight: 1218, orientation: 'horizontal' };
   }
@@ -127,11 +143,19 @@ function zplSafe(value: string | number | undefined): string {
 }
 
 /**
- * The second line on a sticker. Piece labels pass their own line. Racks keep shelf and floor.
+ * The second line on a sticker. Piece labels pass their own line.
+ * Shelf / floor are only included when the caller provides them.
  */
 export function stickerDetails(item: { details?: string; shelf?: number | string; floor?: number | string }): string {
   if (item.details && item.details.trim()) return item.details.trim();
-  return `Shelf: ${item.shelf || '-'} | Floor: ${item.floor || '-'}`;
+  const parts: string[] = [];
+  if (item.shelf !== undefined && item.shelf !== null && String(item.shelf).trim() !== '') {
+    parts.push(`Shelf: ${item.shelf}`);
+  }
+  if (item.floor !== undefined && item.floor !== null && String(item.floor).trim() !== '') {
+    parts.push(`Floor: ${item.floor}`);
+  }
+  return parts.join(' | ');
 }
 
 /**

@@ -29,7 +29,7 @@ export default function CatalogRowActions({
 }: CatalogRowActionsProps) {
   const { canCreate, canUpdate, canDelete } = useCatalogCrud(segment);
 
-  if (!canUpdate && !canDelete && !(canCreate && onReplicate)) return null;
+  if (!canUpdate && !canDelete && !(canCreate && onReplicate) && !onPrint) return null;
 
   return (
     <div className="flex items-center justify-end gap-1 opacity-80 group-hover:opacity-100 transition-opacity">

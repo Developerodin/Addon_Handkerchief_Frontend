@@ -624,7 +624,12 @@ export default function MachinesPage() {
         emptyAddLabel="Add First Equipment"
       />
       {printQueue ? (
-        <MachinePrintSettingsModal machines={printQueue} onClose={() => setPrintQueue(null)} />
+        <MachinePrintSettingsModal
+          machines={printQueue}
+          onClose={() => setPrintQueue(null)}
+          title={`Print ${entityLabel.toLowerCase()} QR labels`}
+          entityLabel={entityLabel.toLowerCase()}
+        />
       ) : null}
     </>
   );

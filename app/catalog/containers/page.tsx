@@ -21,6 +21,8 @@ import {
   updateContainer,
 } from '@/shared/services/phase3CatalogService';
 import * as XLSX from 'xlsx';
+import { MachinePrintItem } from '@/shared/utils/qzMachinePrint';
+import { MachinePrintSettingsModal } from '@/app/catalog/machines/MachinePrintSettingsModal';
 import ContainerFormDrawer, { ContainerFormValues } from './ContainerFormDrawer';
 
 type ContainerTab = 'container' | 'trolley';
@@ -42,6 +44,19 @@ const excelColWidths = [
  */
 const getTypeLabel = (type?: string) =>
   CONTAINER_TYPE_OPTIONS.find((opt) => opt.value === type)?.label || type || '—';
+
+/**
+ * Builds a 4×4 QR print row: centered name + barcode id.
+ * @param container catalog row
+ */
+function containerPrintItem(container: Container): MachinePrintItem {
+  const barcode = (container.barcode || container.id || '').trim();
+  return {
+    name: container.name || container.code || 'Container',
+    barcode,
+    details: getTypeLabel(container.type),
+  };
+}
 
 /**
  * Maps a container row for Excel export.
@@ -98,6 +113,7 @@ export default function ContainersPage() {
   const [drawerMode, setDrawerMode] = useState<'create' | 'edit'>('create');
   const [editing, setEditing] = useState<Container | null>(null);
   const [saving, setSaving] = useState(false);
+  const [printQueue, setPrintQueue] = useState<MachinePrintItem[] | null>(null);
 
   const entityLabel = activeTab === 'trolley' ? 'Trolley' : 'Container';
   const entityPlural = activeTab === 'trolley' ? 'Trolleys' : 'Containers';
@@ -410,6 +426,33 @@ export default function ContainersPage() {
     }
   };
 
+  /**
+   * Opens the print modal for one or more containers.
+   * @param containers rows to print
+   */
+  const openPrint = (containers: Container[]) => {
+    const rows = containers.map(containerPrintItem).filter((row) => row.barcode);
+    if (!rows.length) {
+      toast.error('No barcode to print. Save the container so it gets a scan id.');
+      return;
+    }
+    setPrintQueue(rows);
+  };
+
+  /**
+   * Prints selected rows, or the whole page when nothing is selected.
+   */
+  const openBulkPrint = () => {
+    const selected = list.selectedIds.length
+      ? list.rows.filter((row) => list.selectedIds.includes(row.id))
+      : list.rows;
+    if (!selected.length) {
+      toast.error(`No ${entityPlural.toLowerCase()} on this page to print`);
+      return;
+    }
+    openPrint(selected);
+  };
+
   const columns = buildCatalogTableColumns<Container>({
     dataColumns,
     segment: 'containers',
@@ -418,6 +461,7 @@ export default function ContainersPage() {
     canDelete,
     onEdit: openEdit,
     onDelete: handleDelete,
+    onPrint: (row) => openPrint([row]),
   });
 
   const tabBar = useMemo(
@@ -503,6 +547,17 @@ export default function ContainersPage() {
         onAddClick={openAdd}
         addLabel={activeTab === 'trolley' ? 'Add Trolley' : 'Add Container'}
         toolbarHeader={tabBar}
+        extraToolbarActions={(
+          <button
+            type="button"
+            className="inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1.5 text-[11px] font-bold text-white"
+            aria-label={`Print ${entityLabel.toLowerCase()} barcodes`}
+            onClick={openBulkPrint}
+          >
+            <i className="ri-qr-code-line" aria-hidden />
+            Print barcode
+          </button>
+        )}
         canDelete={canDelete}
         selectedCount={list.selectedIds.length}
         onBulkDelete={handleDeleteSelected}
@@ -541,6 +596,14 @@ export default function ContainersPage() {
         }}
         onSubmit={handleDrawerSubmit}
       />
+      {printQueue ? (
+        <MachinePrintSettingsModal
+          machines={printQueue}
+          onClose={() => setPrintQueue(null)}
+          title={`Print ${entityLabel.toLowerCase()} QR labels`}
+          entityLabel={entityLabel.toLowerCase()}
+        />
+      ) : null}
     </>
   );
 }
