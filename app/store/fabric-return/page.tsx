@@ -38,8 +38,6 @@ export default function FabricReturnPage() {
 
   const openOrders = orders.rows;
   const selected = openOrders.find((order) => order.id === selectedId) || null;
-  const needsEstimate = Boolean(selected && (selected.lines || []).some((line) => !line.snapshot?.fabricBom?.length));
-
   useEffect(() => {
     if (!openOrders.length || queryApplied.current) return;
     const wanted = new URLSearchParams(window.location.search).get('orderId') || '';
@@ -91,7 +89,7 @@ export default function FabricReturnPage() {
   }, [returnTick]);
 
   useEffect(() => {
-    if (!selected || !needsEstimate) {
+    if (!selected) {
       setEstimates([]);
       setEstimateError('');
       setEstimating(false);
@@ -118,7 +116,7 @@ export default function FabricReturnPage() {
     return () => {
       cancelled = true;
     };
-  }, [selected?.id, needsEstimate]);
+  }, [selected?.id]);
 
   const fabricLines = useMemo(() => (selected ? buildFabricLines(selected, estimates) : []), [selected, estimates]);
   const visibleLines = articleId === 'all' ? fabricLines : fabricLines.filter((line) => line.lineId === articleId);

@@ -81,11 +81,19 @@ export function FabricRequirementTable({
       render: (line) => (
         <span>
           <span className="block text-sm font-bold text-[#111827]">{line.fabricName}</span>
+          {line.fabricSortNo ? (
+            <span className="block text-xs text-[#4B5563]">Sort {line.fabricSortNo}</span>
+          ) : null}
           {showArticle ? (
             <span className="block text-xs text-[#4B5563]">{articleLabel(line.factoryCode, line.articleName)}</span>
           ) : null}
         </span>
       ),
+    },
+    {
+      key: 'stock',
+      label: 'On rack',
+      render: (line) => <RackStockCell line={line} />,
     },
     {
       key: 'required',
@@ -186,7 +194,7 @@ function withSort(
   setAsc: (value: boolean) => void
 ): UiTableColumn<FabricLineView>[] {
   return columns.map((column) => {
-    if (column.key === 'issue') return column;
+    if (column.key === 'issue' || column.key === 'stock') return column;
     const key = column.key as SortKey;
     return {
       ...column,
@@ -249,6 +257,37 @@ function metresStill(line: FabricLineView, issues: FabricIssueRow[]): number {
   const posted = issuedMetres(issuesForLine(issues, line.lineId, line.bomLineId));
   if (posted.missing > 0) return line.requiredMetres;
   return metresLeft(line.requiredMetres, posted.metres);
+}
+
+/**
+ * Basement rolls still on racks for this fabric, with metres per rack.
+ */
+function RackStockCell({ line }: { line: FabricLineView }) {
+  if (!line.rackStock.length) {
+    return (
+      <span className="text-sm text-[#4B5563]">
+        {line.onHandRolls > 0 ? `${line.onHandRolls} rolls · no rack` : 'None'}
+      </span>
+    );
+  }
+  return (
+    <span className="grid gap-0.5">
+      {line.rackStock.map((rack) => (
+        <span key={rack.rackCode} className="block text-xs text-[#111827]">
+          <span className="font-bold">{rack.rackCode}</span>
+          {': '}
+          {rack.rolls === 1 ? '1 roll' : `${rack.rolls} rolls`}
+          {' · '}
+          {formatMetres(rack.metres)}
+        </span>
+      ))}
+      {line.onHandRolls > 0 ? (
+        <span className="block text-[11px] text-[#4B5563]">
+          {line.onHandRolls === 1 ? '1 roll' : `${line.onHandRolls} rolls`} total
+        </span>
+      ) : null}
+    </span>
+  );
 }
 
 /**

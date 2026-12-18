@@ -253,16 +253,25 @@ export interface VendorReturnRow {
   issuedAt?: string;
 }
 
+/** Basement rolls sitting on one rack for a fabric line. */
+export interface FabricRackStock {
+  rackCode: string;
+  rolls: number;
+  metres: number;
+}
+
 export interface FabricNeed {
   bomLineId?: string;
   fabricCatalogId?: string;
   fabricName: string;
+  fabricSortNo?: string;
   metresPerPiece: number;
   onHandRolls?: number;
   onHandMetres?: number;
   inBasement?: boolean;
   requiredMetres?: number;
   shortageMetres?: number;
+  rackStock?: FabricRackStock[];
 }
 
 export interface OrderLineRow {

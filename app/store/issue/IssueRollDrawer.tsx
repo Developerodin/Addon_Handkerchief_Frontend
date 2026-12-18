@@ -131,8 +131,32 @@ export function IssueRollDrawer({
           <DrawerSection title="Fabric line">
             <div className="grid grid-cols-2 gap-2 p-3">
               <DrawerStat label="Article" value={articleLabel(line.factoryCode, line.articleName)} />
+              <DrawerStat label="Sort" value={line.fabricSortNo || '—'} />
               <DrawerStat label="Required" value={formatMetres(line.requiredMetres)} />
+              <DrawerStat
+                label="On hand"
+                value={
+                  line.onHandRolls > 0
+                    ? `${line.onHandRolls === 1 ? '1 roll' : `${line.onHandRolls} rolls`}`
+                    : 'None'
+                }
+              />
             </div>
+            {line.rackStock.length ? (
+              <div className="border-t border-gray-100 p-3">
+                <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-[#4B5563]">Racks</p>
+                <ul className="grid gap-1" aria-label="Rolls by rack">
+                  {line.rackStock.map((rack) => (
+                    <li key={rack.rackCode} className="flex items-baseline justify-between gap-2 text-sm text-[#111827]">
+                      <span className="font-bold">{rack.rackCode}</span>
+                      <span className="tabular-nums text-[#4B5563]">
+                        {rack.rolls === 1 ? '1 roll' : `${rack.rolls} rolls`} · {formatMetres(rack.metres)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
           </DrawerSection>
           <form className="grid gap-2" onSubmit={lookup}>
             <label htmlFor="issue-roll-barcode" className="text-sm font-bold text-[#111827]">

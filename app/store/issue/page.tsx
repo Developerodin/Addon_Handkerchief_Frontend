@@ -39,8 +39,6 @@ export default function IssuePage() {
 
   const openOrders = orders.rows;
   const selected = openOrders.find((order) => order.id === selectedId) || null;
-  const needsEstimate = Boolean(selected && (selected.lines || []).some((line) => !line.snapshot?.fabricBom?.length));
-
   useEffect(() => {
     const firstId = openOrders[0]?.id || '';
     if (!firstId) return;
@@ -74,7 +72,7 @@ export default function IssuePage() {
   }, [issueTick]);
 
   useEffect(() => {
-    if (!selected || !needsEstimate) {
+    if (!selected) {
       setEstimates([]);
       setEstimateError('');
       setEstimating(false);
@@ -101,7 +99,7 @@ export default function IssuePage() {
     return () => {
       cancelled = true;
     };
-  }, [selected?.id, needsEstimate]);
+  }, [selected?.id]);
 
   const fabricLines = useMemo(() => (selected ? buildFabricLines(selected, estimates) : []), [selected, estimates]);
   const visibleLines = articleId === 'all' ? fabricLines : fabricLines.filter((line) => line.lineId === articleId);

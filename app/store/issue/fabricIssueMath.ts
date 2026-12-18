@@ -1,4 +1,12 @@
-import { FabricEstimateRow, FabricIssueRow, FabricIssueSummary, OrderLineRow, ProductionOrderRow } from '@/shared/services/factoryApi';
+import {
+  FabricEstimateRow,
+  FabricIssueRow,
+  FabricIssueSummary,
+  FabricNeed,
+  FabricRackStock,
+  OrderLineRow,
+  ProductionOrderRow,
+} from '@/shared/services/factoryApi';
 
 export type IssueStatus = 'Not issued' | 'In progress' | 'Complete';
 
@@ -11,7 +19,11 @@ export interface FabricLineView {
   quantity: number;
   fabricName: string;
   fabricCatalogId: string;
+  fabricSortNo: string;
   requiredMetres: number;
+  onHandRolls: number;
+  onHandMetres: number;
+  rackStock: FabricRackStock[];
   fabricIssueStatus: 'open' | 'completed';
 }
 
@@ -140,6 +152,33 @@ export function buildFabricLines(order: ProductionOrderRow, estimates: FabricEst
 }
 
 /**
+ * Lookup key for matching snapshot fabric to live stock from estimation.
+ * @param fabric bom or estimate row
+ */
+function fabricStockKey(fabric: { bomLineId?: string; fabricCatalogId?: string; fabricName?: string }): string {
+  const bom = String(fabric.bomLineId || '').trim();
+  if (bom) return `bom:${bom}`;
+  const id = String(fabric.fabricCatalogId || '').trim();
+  if (id) return `id:${id}`;
+  return `name:${String(fabric.fabricName || '').trim().toLowerCase()}`;
+}
+
+/**
+ * Sort number and per-rack stock from estimation, when the pinned snapshot omitted them.
+ * @param fabric snapshot or estimate fabric row
+ * @param stockByKey estimation fabrics keyed for merge
+ */
+function stockFields(fabric: FabricNeed, stockByKey: Map<string, FabricNeed>) {
+  const stock = stockByKey.get(fabricStockKey(fabric));
+  return {
+    fabricSortNo: String(stock?.fabricSortNo || fabric.fabricSortNo || '').trim(),
+    onHandRolls: Number(stock?.onHandRolls ?? fabric.onHandRolls) || 0,
+    onHandMetres: Number(stock?.onHandMetres ?? fabric.onHandMetres) || 0,
+    rackStock: stock?.rackStock?.length ? stock.rackStock : fabric.rackStock || [],
+  };
+}
+
+/**
  * @param line article on the order
  * @param estimates live bill of material when the line was not pinned
  */
@@ -147,9 +186,11 @@ function fabricRowsForArticle(line: OrderLineRow, estimates: FabricEstimateRow[]
   const fromSnapshot = line.snapshot?.fabricBom;
   const fromEstimate = estimates.find((row) => row.lineId === line.id)?.fabrics;
   const source = fromSnapshot?.length ? fromSnapshot : fromEstimate || [];
+  const stockByKey = new Map((fromEstimate || []).map((fabric) => [fabricStockKey(fabric), fabric]));
   const bom = source.filter((fabric) => (fabric.fabricCatalogId || '').trim() || (fabric.fabricName || '').trim());
   return bom.map((fabric) => {
     const bomLineId = fabric.bomLineId || fabric.fabricName;
+    const stock = stockFields(fabric, stockByKey);
     return {
       key: `${line.id}:${bomLineId}`,
       lineId: line.id,
@@ -159,7 +200,11 @@ function fabricRowsForArticle(line: OrderLineRow, estimates: FabricEstimateRow[]
       quantity: line.quantity,
       fabricName: fabric.fabricName || 'Fabric',
       fabricCatalogId: fabric.fabricCatalogId || '',
+      fabricSortNo: stock.fabricSortNo,
       requiredMetres: fabric.requiredMetres ?? requiredMetres(fabric.metresPerPiece, line.quantity),
+      onHandRolls: stock.onHandRolls,
+      onHandMetres: stock.onHandMetres,
+      rackStock: stock.rackStock,
       fabricIssueStatus: line.fabricIssueStatus === 'completed' ? 'completed' : 'open',
     };
   });
