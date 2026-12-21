@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'react-hot-toast';
 import { factoryRequest, PageResult, PurchaseOrderRow, RollRow } from '@/shared/services/factoryApi';
 import { useFactoryList } from '@/shared/hooks/useFactoryList';
@@ -8,6 +8,15 @@ import { PurchaseOrderDateBar } from '@/app/store/purchase-orders/purchaseOrderL
 import { defaultQcRange } from '@/app/quality/fabric/fabricQcLots';
 import { AllocatedRollTable } from './AllocatedRollTable';
 import { isAmountQuery, SelectPurchaseOrderDrawer } from './SelectPurchaseOrderDrawer';
+import { UnallocatedRollFilters } from './UnallocatedRollFilters';
+import {
+  EMPTY_UNALLOCATED_FILTER,
+  filterUnallocatedRolls,
+  stampRollSorts,
+  unallocatedFilterActive,
+  uniqueRollValues,
+  UnallocatedRollFilter,
+} from './unallocatedRollQuery';
 
 /**
  * Rolls from one purchase order that are already on a rack. Unallocate sends a roll back.
@@ -23,6 +32,7 @@ export function AllocatedRolls() {
   const [loadingRolls, setLoadingRolls] = useState(false);
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState('');
+  const [filter, setFilter] = useState<UnallocatedRollFilter>(EMPTY_UNALLOCATED_FILTER);
   const orders = useFactoryList<PurchaseOrderRow>('/store/purchase-orders', {
     from,
     to,
@@ -44,6 +54,19 @@ export function AllocatedRolls() {
 
   const selected = orders.rows.find((order) => order.id === poId) || (picked?.id === poId ? picked : null);
 
+  /**
+   * Loads stored rolls for the selected PO and stamps sort numbers from the order lines.
+   */
+  const loadRolls = useCallback(async (orderId: string) => {
+    const [page, order] = await Promise.all([
+      factoryRequest<PageResult<RollRow>>(`/store/rolls?poId=${orderId}&status=stored&withLocation=1&limit=500`),
+      factoryRequest<PurchaseOrderRow>(`/store/purchase-orders/${orderId}`),
+    ]);
+    const rows = stampRollSorts(page.results || [], order.lines || []);
+    rows.sort((left, right) => (left.rollCode || '').localeCompare(right.rollCode || '', undefined, { numeric: true }));
+    return rows;
+  }, []);
+
   useEffect(() => {
     if (!poId) {
       setRolls([]);
@@ -51,9 +74,10 @@ export function AllocatedRolls() {
     }
     let cancelled = false;
     setLoadingRolls(true);
-    factoryRequest<PageResult<RollRow>>(`/store/rolls?poId=${poId}&status=stored&withLocation=1&limit=100`)
-      .then((data) => {
-        if (!cancelled) setRolls(data.results || []);
+    setError('');
+    loadRolls(poId)
+      .then((rows) => {
+        if (!cancelled) setRolls(rows);
       })
       .catch((err) => {
         if (!cancelled) setError(err instanceof Error ? err.message : 'Could not load rolls');
@@ -64,7 +88,13 @@ export function AllocatedRolls() {
     return () => {
       cancelled = true;
     };
-  }, [poId]);
+  }, [poId, loadRolls]);
+
+  const lots = useMemo(() => uniqueRollValues(rolls, (roll) => roll.receivedLotNumber), [rolls]);
+  const sorts = useMemo(() => uniqueRollValues(rolls, (roll) => roll.fabricSortNo), [rolls]);
+  const fabrics = useMemo(() => uniqueRollValues(rolls, (roll) => roll.fabricName), [rolls]);
+  const visible = useMemo(() => filterUnallocatedRolls(rolls, filter), [rolls, filter]);
+  const filtersOn = unallocatedFilterActive(filter);
 
   /**
    * Removes the roll from its rack and drops it out of this list.
@@ -93,7 +123,19 @@ export function AllocatedRolls() {
           <h2 className="text-sm font-bold text-gray-800">Allocated rolls</h2>
           <p className="text-[11px] text-gray-500">Pick a purchase order. Rolls on a rack can be unallocated back to the unallocated list.</p>
         </div>
-        <button type="button" className="rounded border border-gray-300 px-3 py-1.5 text-[11px] font-bold text-gray-700" onClick={() => orders.reload()}>
+        <button
+          type="button"
+          className="rounded border border-gray-300 px-3 py-1.5 text-[11px] font-bold text-gray-700"
+          onClick={() => {
+            orders.reload();
+            if (!poId) return;
+            setLoadingRolls(true);
+            loadRolls(poId)
+              .then(setRolls)
+              .catch((err) => setError(err instanceof Error ? err.message : 'Could not load rolls'))
+              .finally(() => setLoadingRolls(false));
+          }}
+        >
           Refresh
         </button>
       </div>
@@ -140,6 +182,7 @@ export function AllocatedRolls() {
           setLoadingRolls(true);
           setRolls([]);
           setError('');
+          setFilter(EMPTY_UNALLOCATED_FILTER);
           setPoId(order.id);
           setPicked(order);
           closePicker();
@@ -156,9 +199,32 @@ export function AllocatedRolls() {
       ) : null}
       {poId ? (
         <div className="mt-4">
-          <h3 className="mb-3 text-xs font-bold text-gray-800">Allocated rolls for PO: {selected?.number || '—'}</h3>
+          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+            <h3 className="text-xs font-bold text-gray-800">Allocated rolls for PO: {selected?.number || '—'}</h3>
+            {!loadingRolls ? (
+              <p className="text-xs font-bold tabular-nums text-gray-700" aria-live="polite">
+                {filtersOn ? `${visible.length} of ${rolls.length}` : rolls.length} allocated
+              </p>
+            ) : null}
+          </div>
           {loadingRolls ? <p className="py-8 text-center text-xs text-gray-500">Loading rolls…</p> : null}
-          {!loadingRolls ? <AllocatedRollTable rolls={rolls} busyId={busyId} onUnallocate={unallocate} /> : null}
+          {!loadingRolls ? (
+            <>
+              {rolls.length ? (
+                <UnallocatedRollFilters
+                  filter={filter}
+                  lots={lots}
+                  sorts={sorts}
+                  fabrics={fabrics}
+                  searchLabel="Search allocated rolls"
+                  searchPlaceholder="Roll, barcode, sort no, rack, lot"
+                  onChange={setFilter}
+                  onClear={() => setFilter(EMPTY_UNALLOCATED_FILTER)}
+                />
+              ) : null}
+              <AllocatedRollTable rolls={visible} busyId={busyId} filtered={filtersOn} onUnallocate={unallocate} />
+            </>
+          ) : null}
         </div>
       ) : null}
     </div>

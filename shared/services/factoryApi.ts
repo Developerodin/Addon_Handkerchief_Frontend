@@ -144,6 +144,10 @@ export interface RollRow {
   lineId?: string;
   fabricName?: string;
   colourName?: string;
+  /** Catalog sort number stamped from the PO line. */
+  fabricSortNo?: string;
+  millOldFabricSortNo?: string;
+  millNewFabricSortNo?: string;
   receivedLotNumber?: string;
   rollCode?: string;
   grossWeight?: number;

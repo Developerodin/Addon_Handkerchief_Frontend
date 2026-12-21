@@ -7,6 +7,7 @@ const HEADERS = [
   'Roll ID',
   'Barcode',
   'Fabric',
+  'Sort no',
   'Colour',
   'Net weight (kg)',
   'Gross weight (kg)',
@@ -41,18 +42,24 @@ function formatReceivedDate(value?: string | null): string {
 export function AllocatedRollTable({
   rolls,
   busyId,
+  filtered,
   onUnallocate,
 }: {
   rolls: RollRow[];
   busyId: string;
+  filtered?: boolean;
   onUnallocate: (roll: RollRow) => void;
 }) {
   if (!rolls.length) {
     return (
       <div className="py-8 text-center">
         <i className="ri-inbox-line text-3xl text-gray-400" aria-hidden />
-        <h3 className="mt-3 text-xs font-bold text-gray-900">No allocated rolls</h3>
-        <p className="mt-1 text-xs text-gray-500">Rolls from this purchase order that are on a rack show up here.</p>
+        <h3 className="mt-3 text-xs font-bold text-gray-900">{filtered ? 'No rolls match these filters' : 'No allocated rolls'}</h3>
+        <p className="mt-1 text-xs text-gray-500">
+          {filtered
+            ? 'Clear search or filters to see every allocated roll on this purchase order.'
+            : 'Rolls from this purchase order that are on a rack show up here.'}
+        </p>
       </div>
     );
   }
@@ -81,6 +88,7 @@ export function AllocatedRollTable({
                 <td className="border border-gray-200 px-1.5 py-2 text-xs font-medium text-gray-900">{roll.rollCode || '-'}</td>
                 <td className="border border-gray-200 px-1.5 py-2 font-mono text-xs text-gray-900">{roll.barcode || '-'}</td>
                 <td className="border border-gray-200 px-1.5 py-2 text-xs text-gray-900">{roll.fabricName || '-'}</td>
+                <td className="border border-gray-200 px-1.5 py-2 text-xs font-medium text-gray-900">{roll.fabricSortNo || '-'}</td>
                 <td className="border border-gray-200 px-1.5 py-2 text-xs text-gray-900">{roll.colourName || '-'}</td>
                 <td className="border border-gray-200 px-1.5 py-2 text-xs text-gray-900">{formatWeightKg(roll.netWeight)}</td>
                 <td className="border border-gray-200 px-1.5 py-2 text-xs text-gray-900">{formatWeightKg(roll.grossWeight)}</td>
