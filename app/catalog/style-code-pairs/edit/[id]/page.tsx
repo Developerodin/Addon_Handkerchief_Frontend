@@ -4,13 +4,15 @@ import React, { useEffect, useState } from 'react'
 import { useRouter, useParams } from 'next/navigation'
 import { toast, Toaster } from 'react-hot-toast'
 import { styleCodePairsService } from '@/shared/services/styleCodePairsService'
+import { excelErrorMessage } from '../../../style-codes/components/styleCodeExcel'
 import RequireCrudPermission from '@/shared/components/auth/RequireCrudPermission'
 import { CatalogMasterFormPage } from '@/shared/components/catalog/CatalogMasterFormPage'
 import { UiFormFooter } from '@/shared/components/ui'
-import {
-  RawMaterialBomTable,
-  RawMaterialBomItem,
-} from '@/app/catalog/items/components/RawMaterialBomTable'
+// Packaging materials are hidden for now.
+// import {
+//   RawMaterialBomTable,
+//   RawMaterialBomItem,
+// } from '@/app/catalog/items/components/RawMaterialBomTable'
 import { StyleCodeMultiSelect, SelectedStyleCode } from '../../components/StyleCodeMultiSelect'
 
 type Status = 'active' | 'inactive'
@@ -19,7 +21,6 @@ interface FormState {
   pairStyleCode: string
   eanCode: string
   mrp: number | ''
-  pack: number | ''
   status: Status
 }
 
@@ -34,11 +35,10 @@ const EditStyleCodePairPage = () => {
     pairStyleCode: '',
     eanCode: '',
     mrp: '',
-    pack: '',
     status: 'active',
   })
   const [selectedStyleCodes, setSelectedStyleCodes] = useState<SelectedStyleCode[]>([])
-  const [bomItems, setBomItems] = useState<RawMaterialBomItem[]>([])
+  // const [bomItems, setBomItems] = useState<RawMaterialBomItem[]>([])
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
@@ -57,9 +57,8 @@ const EditStyleCodePairPage = () => {
       const data = await styleCodePairsService.get(pairId)
       setForm({
         pairStyleCode: data.pairStyleCode,
-        eanCode: data.eanCode,
-        mrp: data.mrp,
-        pack: data.pack ?? '',
+        eanCode: data.eanCode || '',
+        mrp: data.mrp ?? '',
         status: data.status,
       })
       const sc = data.styleCodes || []
@@ -80,25 +79,25 @@ const EditStyleCodePairPage = () => {
           })
           .filter((x) => x.id)
       )
-      const rawBom = data.bom
-      if (Array.isArray(rawBom) && rawBom.length > 0) {
-        setBomItems(
-          rawBom.map((b) => {
-            const rm = b.rawMaterial
-            const rmId =
-              typeof rm === 'string'
-                ? rm
-                : (rm as { _id?: string })?._id ?? (rm as { id?: string })?.id ?? ''
-            const rmName =
-              typeof rm === 'object' && rm ? ((rm as { name?: string }).name ?? '') : ''
-            return {
-              rawMaterialId: rmId,
-              rawMaterialName: rmName,
-              quantity: Number(b.quantity) ?? 0,
-            }
-          })
-        )
-      }
+      // const rawBom = data.bom
+      // if (Array.isArray(rawBom) && rawBom.length > 0) {
+      //   setBomItems(
+      //     rawBom.map((b) => {
+      //       const rm = b.rawMaterial
+      //       const rmId =
+      //         typeof rm === 'string'
+      //           ? rm
+      //           : (rm as { _id?: string })?._id ?? (rm as { id?: string })?.id ?? ''
+      //       const rmName =
+      //         typeof rm === 'object' && rm ? ((rm as { name?: string }).name ?? '') : ''
+      //       return {
+      //         rawMaterialId: rmId,
+      //         rawMaterialName: rmName,
+      //         quantity: Number(b.quantity) ?? 0,
+      //       }
+      //     })
+      //   )
+      // }
     } catch (error) {
       console.error('Failed to load style code pair', error)
       toast.error('Failed to load style code pair')
@@ -114,12 +113,7 @@ const EditStyleCodePairPage = () => {
   const validate = (): boolean => {
     const nextErrors: Record<string, string> = {}
     if (!form.pairStyleCode.trim()) nextErrors.pairStyleCode = 'Pair style code is required'
-    if (!form.eanCode.trim()) nextErrors.eanCode = 'EAN is required'
-    if (form.mrp === '' || Number(form.mrp) < 0) nextErrors.mrp = 'MRP must be 0 or more'
-    if (form.pack === '' || !Number.isInteger(Number(form.pack)) || Number(form.pack) < 1) {
-      nextErrors.pack = 'Pack must be an integer ≥ 1'
-    }
-    if (selectedStyleCodes.length === 0) nextErrors.styleCodes = 'At least one style code is required'
+    if (form.mrp !== '' && Number(form.mrp) < 0) nextErrors.mrp = 'MRP must be 0 or more'
     setErrors(nextErrors)
     return Object.keys(nextErrors).length === 0
   }
@@ -143,27 +137,27 @@ const EditStyleCodePairPage = () => {
     if (!validate() || !id) return
     try {
       setSubmitting(true)
-      const bom = bomItems
-        .filter((rm) => rm.rawMaterialId && (rm.quantity ?? 0) >= 0)
-        .map((rm) => ({
-          rawMaterial: rm.rawMaterialId,
-          quantity: Number(rm.quantity),
-        }))
+      // Leave stored packaging unchanged while this section is hidden.
+      // const bom = bomItems
+      //   .filter((rm) => rm.rawMaterialId && (rm.quantity ?? 0) >= 0)
+      //   .map((rm) => ({
+      //     rawMaterial: rm.rawMaterialId,
+      //     quantity: Number(rm.quantity),
+      //   }))
       await styleCodePairsService.update(id, {
         pairStyleCode: form.pairStyleCode.trim(),
         eanCode: form.eanCode.trim(),
-        mrp: Number(form.mrp),
-        pack: Number(form.pack),
+        mrp: form.mrp === '' ? null : Number(form.mrp),
         status: form.status,
         styleCodes: selectedStyleCodes.map((s) => s.id),
         // Always send bom so clearing all rows persists (undefined would leave old BOM).
-        bom,
+        // bom,
       })
       toast.success('Style code pair updated')
       router.push('/catalog/style-code-pairs')
     } catch (error) {
       console.error('Update failed', error)
-      toast.error('Failed to update style code pair')
+      toast.error(excelErrorMessage(error, 'Failed to update style code pair'))
     } finally {
       setSubmitting(false)
     }
@@ -198,8 +192,8 @@ const EditStyleCodePairPage = () => {
         listLabel="Style Code Pairs"
         currentLabel="Edit Pair"
       >
-        <form onSubmit={handleSubmit} className="space-y-5">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <form onSubmit={handleSubmit} className="catalog-form-grid-1 w-full">
+          <div className="grid w-full grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="form-label required">Pair Style Code</label>
               <input
@@ -214,7 +208,7 @@ const EditStyleCodePairPage = () => {
               )}
             </div>
             <div>
-              <label className="form-label required">EAN</label>
+              <label className="form-label">EAN</label>
               <input
                 type="text"
                 className={`form-control ${errors.eanCode ? 'border-red-500' : ''}`}
@@ -225,7 +219,7 @@ const EditStyleCodePairPage = () => {
               {errors.eanCode && <p className="text-xs text-red-500 mt-1">{errors.eanCode}</p>}
             </div>
             <div>
-              <label className="form-label required">MRP</label>
+              <label className="form-label">MRP</label>
               <input
                 type="number"
                 min={0}
@@ -235,18 +229,6 @@ const EditStyleCodePairPage = () => {
                 placeholder="500"
               />
               {errors.mrp && <p className="text-xs text-red-500 mt-1">{errors.mrp}</p>}
-            </div>
-            <div>
-              <label className="form-label required">Pack</label>
-              <input
-                type="number"
-                min={1}
-                className={`form-control ${errors.pack ? 'border-red-500' : ''}`}
-                value={form.pack}
-                onChange={(e) => handleChange('pack', e.target.value ? Number(e.target.value) : '')}
-                placeholder="2"
-              />
-              {errors.pack && <p className="text-xs text-red-500 mt-1">{errors.pack}</p>}
             </div>
             <div>
               <label className="form-label">Status</label>
@@ -275,12 +257,14 @@ const EditStyleCodePairPage = () => {
             )}
           </div>
 
+          {/* Packaging materials are hidden for now.
           <RawMaterialBomTable
             items={bomItems}
             onChange={setBomItems}
             disabled={submitting}
             showRole={false}
           />
+          */}
 
           <UiFormFooter
             submitLabel="Update"

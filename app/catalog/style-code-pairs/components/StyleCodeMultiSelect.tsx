@@ -7,7 +7,7 @@ import { styleCodeService, StyleCode } from '@/shared/services/styleCodeService'
  * Format a number as Indian-locale currency display.
  * @param value - Numeric value
  */
-const formatMoney = (value?: number) => {
+const formatMoney = (value?: number | null) => {
   if (value === undefined || value === null) return '-'
   return value.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })
 }
@@ -131,7 +131,7 @@ export const StyleCodeMultiSelect = ({
       <div className="space-y-3">
         <div className="flex justify-between items-center">
           <label className="form-label text-[12px] font-semibold text-gray-800 mb-0">
-            Style Codes *
+            Style Codes
           </label>
           <button
             type="button"
@@ -234,9 +234,6 @@ export const StyleCodeMultiSelect = ({
                         Brand
                       </th>
                       <th className="px-2 py-2 text-[11px] font-bold text-gray-600 uppercase border border-gray-200">
-                        Pack
-                      </th>
-                      <th className="px-2 py-2 text-[11px] font-bold text-gray-600 uppercase border border-gray-200">
                         Action
                       </th>
                     </tr>
@@ -271,9 +268,6 @@ export const StyleCodeMultiSelect = ({
                           </td>
                           <td className="px-2 py-2 text-[12px] text-gray-700 border border-gray-200">
                             {row.brand || '-'}
-                          </td>
-                          <td className="px-2 py-2 text-[12px] text-gray-700 border border-gray-200">
-                            {row.pack || '-'}
                           </td>
                           <td className="px-2 py-2 border border-gray-200">
                             <div className="flex items-center gap-1">

@@ -12,6 +12,35 @@ import { useSelector } from 'react-redux';
 import { isDesignUser, isProductionUser, isFinalUser, isSharedItemAttribute, shouldShowAttribute, shouldShowAttributeForFinal } from '@/shared/utils/userUtils';
 import fabricCatalogService, { FabricCatalog } from '@/shared/services/fabricCatalogService';
 import { metresFromPiecesPerMeter } from '@/app/catalog/items/components/ProductBomShared';
+import { excelBlobWithDropdowns, type ExcelDropdown } from '@/app/catalog/items/components/itemExcelDropdowns';
+import { defaultProcessesForType, itemProcessRoute, sameProcessSequence } from '@/app/catalog/items/components/itemProcessRoutes';
+import { appendItemDetailSheets, itemWorkbookDropdowns } from '@/app/catalog/items/components/itemExcelSheets';
+import {
+  attachProductIdsByMaterialCode,
+  cellText,
+  duplicateMaterialCodeErrors,
+  excelCell,
+  readExcelSheet,
+  readFabricBom,
+  readItemAttributes,
+  readPackagingBom,
+  readProcesses,
+  validateItemSelects,
+} from '@/app/catalog/items/components/itemExcelImport';
+import { highestStyleCodeIndex, parseSortNo, sortByStyleSortNo, storedItemStyleSort } from '@/app/catalog/items/components/itemStyleSort';
+import {
+  loadItemExcelMasters,
+  productSheetDropdowns,
+  bomSheetDropdowns,
+  packagingSheetDropdowns,
+  processSheetDropdowns,
+  attributeSheetDropdowns,
+  styleSheetDropdowns,
+  nameToId,
+  PRODUCTION_TYPE_OPTIONS,
+  PIECES_PER_CUT_OPTIONS,
+  type ItemExcelMasters,
+} from '@/app/catalog/items/components/itemExcelMasters';
 import { styleCodeService } from '@/shared/services/styleCodeService';
 import productService, { ProductBulkRow } from '@/shared/services/productService';
 import { useCatalogCrud } from '@/shared/hooks/useCatalogCrud';
@@ -21,6 +50,7 @@ import { UiButton, UiIconButton, UiSearchInput, UiPagination, UiListLoading, UiL
 
 interface StyleCode {
   styleCode?: string;
+  sortNo?: number | null;
   eanCode?: string;
   mrp?: number;
   id?: string;
@@ -54,6 +84,7 @@ interface Product {
   rawMaterials?: Array<{ rawMaterialId?: string; quantity?: number; unitCost?: number }>;
   processes?: ProductProcess[];
   styleCodes?: StyleCode[];
+  styleCodeSorts?: Array<{ styleCode?: string; styleCodeId?: string; sortNo?: number | null }>;
 }
 
 interface ProductsResponse {
@@ -118,11 +149,71 @@ const ProductListPage = () => {
   const [importProgress, setImportProgress] = useState<number | null>(null);
   const [exportProgress, setExportProgress] = useState<number | null>(null);
   const [categories, setCategories] = useState<Array<{id: string, name: string}>>([]);
+  /**
+   * Loads Excel dropdown masters and keeps only attributes visible for this role.
+   */
+  const getExcelMasters = async (): Promise<ItemExcelMasters> => {
+    const masters = await loadItemExcelMasters(true);
+    const attributes = masters.attributes.filter((attr) => {
+      if (isProduction) return isSharedItemAttribute(attr.name);
+      if (isFinal) return shouldShowAttributeForFinal(attr.name, isFinal);
+      if (isDesign) return shouldShowAttribute(attr.name, isDesign);
+      return true;
+    });
+    return { ...masters, attributes };
+  };
+
+  /**
+   * Excel columns for the current role, including attribute columns from masters.
+   * @param masters - Loaded Excel masters
+   */
+  const getAllowedFields = (masters: ItemExcelMasters) => {
+    const attributeFields = masters.attributes.map((attr) => attr.name);
+    if (isProduction) {
+      return ['ID', 'Material Code', 'Production Type', 'Factory Code', 'Fabric Sort No', 'Size', 'UOM', 'Pcs per meter', ...attributeFields];
+    }
+    if (isFinal) {
+      return ['ID', 'Material Code', 'Production Type', 'Factory Code', 'Description', ...attributeFields];
+    }
+    if (isDesign) {
+      return [
+        'ID',
+        'Material Code',
+        'Name',
+        'Category',
+        'Software Code',
+        'Vendor Code',
+        'Pieces per Cut',
+        'HSN Code',
+        'GST',
+        ...attributeFields,
+      ];
+    }
+    return [
+      'ID',
+      'Material Code',
+      'Name',
+      'Category',
+      'Software Code',
+      'Vendor Code',
+      'Pieces per Cut',
+      'HSN Code',
+      'GST',
+      'Production Type',
+      'Factory Code',
+      'Description',
+      'Fabric Sort No',
+      'Size',
+      'UOM',
+      'Pcs per meter',
+      ...attributeFields,
+    ];
+  };
   const [showMoreExports, setShowMoreExports] = useState(false);
   const [selectedProductStyleCodes, setSelectedProductStyleCodes] = useState<StyleCode[]>([]);
   const [isStyleCodesModalOpen, setIsStyleCodesModalOpen] = useState(false);
   const [selectedProductName, setSelectedProductName] = useState('');
-  const [styleCodeLookup, setStyleCodeLookup] = useState<Array<{ id: string; styleCode: string; eanCode: string; mrp: number }>>([]);
+  const [styleCodeLookup, setStyleCodeLookup] = useState<Array<{ id: string; styleCode: string; sortNo?: number | null; eanCode: string; mrp: number }>>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const attributesFileInputRef = useRef<HTMLInputElement>(null);
   const bomFileInputRef = useRef<HTMLInputElement>(null);
@@ -140,11 +231,12 @@ const ProductListPage = () => {
 
   // Fetch style codes once for resolving IDs in modal/export
   useEffect(() => {
-    styleCodeService.list({ limit: 5000, sortBy: 'styleCode:asc' }).then((res: any) => {
+    styleCodeService.list({ limit: 5000, sortBy: 'sortNo:asc,styleCode:asc' }).then((res: any) => {
       const list = res?.results ?? res ?? [];
       setStyleCodeLookup(Array.isArray(list) ? list.map((sc: any) => ({
         id: sc.id ?? sc._id ?? '',
         styleCode: sc.styleCode ?? '',
+        sortNo: sc.sortNo ?? 1,
         eanCode: sc.eanCode ?? '',
         mrp: sc.mrp ?? 0
       })) : []);
@@ -256,7 +348,7 @@ const ProductListPage = () => {
               .catch(() => null)
           )
         );
-        const ok = fetched.filter((x): x is { id: string; styleCode: string; eanCode: string; mrp: number } => !!x && !!x.id);
+        const ok = fetched.filter((x): x is NonNullable<typeof x> => !!x && !!x.id);
         if (ok.length > 0) {
           setStyleCodeLookup((prev) => {
             const prevById = new Map(prev.map((p) => [p.id, p]));
@@ -266,23 +358,29 @@ const ProductListPage = () => {
           ok.forEach((sc) => lookupById.set(sc.id, sc));
         }
       } catch (e) {
-        // ignore; we'll still show ID placeholders below
+        console.error('Failed to resolve style codes', e);
       }
     }
 
-    const resolved: StyleCode[] = raw.map((item: any) => {
-      // Already has full fields
-      if (item && typeof item === 'object' && (item.styleCode != null || item.eanCode != null || item.mrp != null)) {
-        return { styleCode: item.styleCode ?? '', eanCode: item.eanCode ?? '', mrp: item.mrp ?? 0 };
-      }
+    const resolved: StyleCode[] = raw.map((item: any, index: number) => {
       const id = getIdFromItem(item);
       const found = id ? lookupById.get(id) : undefined;
+      const sortNo = storedItemStyleSort(product.styleCodeSorts, id) ?? index + 1;
+      // Already has full fields
+      if (item && typeof item === 'object' && (item.styleCode != null || item.eanCode != null || item.mrp != null)) {
+        return {
+          styleCode: item.styleCode ?? '',
+          sortNo,
+          eanCode: item.eanCode ?? '',
+          mrp: item.mrp ?? 0,
+        };
+      }
       return found
-        ? { styleCode: found.styleCode, eanCode: found.eanCode, mrp: found.mrp }
-        : { styleCode: id ? `(ID: ${id})` : '', eanCode: '', mrp: 0 };
+        ? { styleCode: found.styleCode, sortNo, eanCode: found.eanCode, mrp: found.mrp }
+        : { styleCode: id ? `(ID: ${id})` : '', sortNo, eanCode: '', mrp: 0 };
     });
 
-    setSelectedProductStyleCodes(resolved);
+    setSelectedProductStyleCodes(sortByStyleSortNo(resolved));
     setSelectedProductName(product.name);
     setIsStyleCodesModalOpen(true);
   };
@@ -349,58 +447,13 @@ const ProductListPage = () => {
   };
 
   /**
-   * Excel columns for Template / Import / Export — mirrors the item form fields for the current role.
-   */
-  const getAllowedFields = () => {
-    if (isProduction) {
-      return ['ID', 'Production Type', 'Factory Code', 'Needles', 'Material Code'];
-    }
-    if (isFinal) {
-      return ['ID', 'Production Type', 'Factory Code', 'Description', 'Needles', 'Material Code'];
-    }
-    if (isDesign) {
-      return [
-        'ID',
-        'Name',
-        'Category',
-        'Software Code',
-        'Article Name',
-        'Vendor Code',
-        'Vendor Name',
-        'Pieces per Cut',
-        'HSN Code',
-        'GST',
-        'Needles',
-        'Material Code',
-      ];
-    }
-    return [
-      'ID',
-      'Name',
-      'Category',
-      'Software Code',
-      'Article Name',
-      'Vendor Code',
-      'Vendor Name',
-      'Pieces per Cut',
-      'HSN Code',
-      'GST',
-      'Production Type',
-      'Factory Code',
-      'Description',
-      'Needles',
-      'Material Code',
-    ];
-  };
-
-  /**
    * Required Excel fields for create/update guidance — matches UI validation (vendor code optional).
    */
   const getRequiredFields = () => {
-    if (isProduction) return 'Factory Code, Production Type, Needles';
-    if (isFinal) return 'Factory Code, Production Type (Description and Style Code IDs optional)';
-    if (isDesign) return 'Name, Category (Vendor Code optional; Needles required when attribute exists)';
-    return 'Name, Category, Factory Code, Production Type (Vendor Code and Style Code IDs optional; Needles required when attribute exists)';
+    if (isProduction) return 'Material Code, Production Type (Factory Code optional)';
+    if (isFinal) return 'Material Code, Production Type (Factory Code, Description and Style Codes optional)';
+    if (isDesign) return 'Material Code, Category (Name and Vendor Code optional)';
+    return 'Material Code, Category, Production Type (Name, Factory Code, Vendor Code and Style Codes optional)';
   };
 
   // Helper: resolve style code item to ID (product.styleCodes can be ID strings or objects)
@@ -420,17 +473,41 @@ const ProductListPage = () => {
   const buildExportData = (
     product: Product,
     categoryNameMapping: Record<string, string>,
-    options?: { styleCodeLookup: Array<{ id: string; styleCode: string; eanCode: string; mrp: number }>; attributeValueIdToName: Record<string, string> }
+    masters: ItemExcelMasters,
+    options?: { styleCodeLookup: Array<{ id: string; styleCode: string; sortNo?: number | null; eanCode: string; mrp: number }>; attributeValueIdToName: Record<string, string> }
   ) => {
-    const allowedFields = getAllowedFields();
+    const allowedFields = getAllowedFields(masters);
     const exportObj: Record<string, any> = {};
     const lookup = options?.styleCodeLookup ?? [];
     const attrValueToName = options?.attributeValueIdToName ?? {};
+    const fabric = product.bom?.[0];
+    const fabricRef = fabric?.fabricCatalogId;
+    const fabricId = bomFabricId(fabricRef) || String(fabric?.yarnCatalogId || '');
+    const fabricSort = fabricRef && typeof fabricRef === 'object' && fabricRef.fabricSortNo
+      ? fabricRef.fabricSortNo
+      : masters.fabrics.find((f) => f.id === fabricId)?.name || '';
+    const fabricPieces = fabric?.piecesPerMeter && fabric.piecesPerMeter > 0
+      ? fabric.piecesPerMeter
+      : fabric?.quantity && fabric.quantity > 0
+        ? Number((1 / fabric.quantity).toFixed(6))
+        : '';
 
     allowedFields.forEach(field => {
       switch(field) {
         case 'ID':
           exportObj['ID'] = product.id;
+          break;
+        case 'Fabric Sort No':
+          exportObj['Fabric Sort No'] = fabricSort;
+          break;
+        case 'Size':
+          exportObj['Size'] = fabric?.sizeLabel || '';
+          break;
+        case 'UOM':
+          exportObj['UOM'] = fabric ? (fabric.uom || 'CM') : '';
+          break;
+        case 'Pcs per meter':
+          exportObj['Pcs per meter'] = fabricPieces;
           break;
         case 'Name':
           exportObj['Name'] = product.name;
@@ -445,14 +522,8 @@ const ProductListPage = () => {
         case 'Software Code':
           exportObj['Software Code'] = product.softwareCode;
           break;
-        case 'Article Name':
-          exportObj['Article Name'] = product.articleName || '';
-          break;
         case 'Vendor Code':
           exportObj['Vendor Code'] = product.vendorCode || '';
-          break;
-        case 'Vendor Name':
-          exportObj['Vendor Name'] = product.vendorName || '';
           break;
         case 'Pieces per Cut':
           exportObj['Pieces per Cut'] = product.piecesPerCut === 4 ? 4 : 3;
@@ -472,10 +543,10 @@ const ProductListPage = () => {
         case 'Description':
           exportObj['Description'] = product.description || '';
           break;
-        case 'Needles': {
-          const needlesKey = product.attributes && Object.keys(product.attributes).find(k => k.toLowerCase() === 'needles');
-          const needlesVal = needlesKey ? product.attributes![needlesKey] : '';
-          exportObj['Needles'] = (needlesVal && attrValueToName[needlesVal]) ? attrValueToName[needlesVal] : (needlesVal || '');
+        default: {
+          const attrKey = product.attributes && Object.keys(product.attributes).find(k => k.toLowerCase() === field.toLowerCase());
+          const attrVal = attrKey ? product.attributes![attrKey] : '';
+          exportObj[field] = (attrVal && attrValueToName[attrVal]) ? attrValueToName[attrVal] : (attrVal || '');
           break;
         }
         case 'Material Code': {
@@ -492,13 +563,21 @@ const ProductListPage = () => {
 
     // Style codes: admin + final only (design/production forms do not manage them)
     if (!isProduction && !isDesign) {
-      const list = product.styleCodes || [];
-      const count = list.length === 0 ? 1 : list.length;
+      const list = sortByStyleSortNo((product.styleCodes || []).map((item: any, index: number) => {
+        const id = item != null ? getStyleCodeId(item, lookup) : '';
+        const style = lookup.find((sc) => sc.id === id);
+        return {
+          id,
+          styleCode: style?.styleCode || (typeof item === 'object' ? item?.styleCode : '') || id || '',
+          sortNo: storedItemStyleSort(product.styleCodeSorts, id) ?? index + 1,
+        };
+      }));
+      const count = Math.max(list.length, 3);
       for (let index = 0; index < count; index++) {
         const num = index + 1;
         const item = list[index];
-        const id = item != null ? getStyleCodeId(item, lookup) : '';
-        exportObj[`Style Code ID ${num}`] = id || '';
+        exportObj[`Style Code ${num}`] = item?.styleCode || '';
+        exportObj[`Sort No ${num}`] = item ? (item.sortNo ?? num) : '';
       }
     }
 
@@ -563,6 +642,8 @@ const ProductListPage = () => {
       setExportProgress(60);
 
       const wb = XLSX.utils.book_new();
+      const masters = await getExcelMasters();
+      const includeBom = !isDesign && !isFinal;
       const exportOptions = { styleCodeLookup, attributeValueIdToName };
 
       // Create Products sheet with only user-appropriate fields
@@ -570,16 +651,16 @@ const ProductListPage = () => {
         if (index % 100 === 0) {
           setExportProgress(60 + Math.floor((index / productsToExport.length) * 10));
         }
-        return buildExportData(product, categoryNameMapping, exportOptions);
+        return buildExportData(product, categoryNameMapping, masters, exportOptions);
       });
       setExportProgress(70);
       
       const ws = XLSX.utils.json_to_sheet(exportData);
       XLSX.utils.book_append_sheet(wb, ws, 'Products');
+      appendItemDetailSheets(wb, productsToExport, masters, includeBom);
       setExportProgress(85);
-
-      const excelBuffer = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-      const data2 = new Blob([excelBuffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      
+      const data2 = excelBlobWithDropdowns(wb, itemWorkbookDropdowns(masters, includeBom));
       
       setExportProgress(95);
       const fileName = selectedProducts.length > 0 
@@ -660,19 +741,21 @@ const ProductListPage = () => {
       setExportProgress(60);
 
       const wb = XLSX.utils.book_new();
+      const masters = await getExcelMasters();
+      const includeBom = !isDesign && !isFinal;
       const exportOptions = { styleCodeLookup, attributeValueIdToName };
       const exportData = allProducts.map((product, index) => {
         if (index % 200 === 0) {
           setExportProgress(60 + Math.floor((index / allProducts.length) * 25));
         }
-        return buildExportData(product, categoryNameMapping, exportOptions);
+        return buildExportData(product, categoryNameMapping, masters, exportOptions);
       });
       setExportProgress(85);
 
       const ws = XLSX.utils.json_to_sheet(exportData);
       XLSX.utils.book_append_sheet(wb, ws, 'Products');
-      const excelBuffer = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-      const data2 = new Blob([excelBuffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      appendItemDetailSheets(wb, allProducts, masters, includeBom);
+      const data2 = excelBlobWithDropdowns(wb, itemWorkbookDropdowns(masters, includeBom));
       setExportProgress(95);
       saveAs(data2, `products_all_${new Date().toISOString().split('T')[0]}.xlsx`);
       setExportProgress(100);
@@ -761,6 +844,7 @@ const ProductListPage = () => {
             .map(([attrName, attrValueId]) => {
               const mapping = reverseMapping[attrValueId];
               return {
+                'Material Code': product.materialCode || '',
                 'Product ID': product.id,
                 'Product Name': product.name,
                 'Attribute Name': attrName,
@@ -787,8 +871,8 @@ const ProductListPage = () => {
       }
       setExportProgress(90);
 
-      const excelBuffer = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-      const data2 = new Blob([excelBuffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      const masters = await getExcelMasters();
+      const data2 = excelBlobWithDropdowns(wb, { Attributes: attributeSheetDropdowns(masters) });
       
       setExportProgress(95);
       saveAs(data2, `selected_products_attributes_${new Date().toISOString().split('T')[0]}.xlsx`);
@@ -876,6 +960,7 @@ const ProductListPage = () => {
         const lines = product.bom || [];
         if (lines.length === 0) {
           return [{
+            'Material Code': product.materialCode || '',
             'Product ID': product.id,
             'Product Name': product.name,
             'Sort No': '',
@@ -895,6 +980,7 @@ const ProductListPage = () => {
               ? Number((1 / bom.quantity).toFixed(6))
               : '';
           return {
+            'Material Code': product.materialCode || '',
             'Product ID': product.id,
             'Product Name': product.name,
             'Sort No': sortFromRef || fabricSortById[fabricId] || '',
@@ -906,15 +992,21 @@ const ProductListPage = () => {
         });
       });
 
+      const masters = await getExcelMasters();
       // Packaging sheet if rawMaterials present
       const packagingData = selectedProductsData.flatMap((product) =>
-        (product.rawMaterials || []).map((rm) => ({
-          'Product ID': product.id,
-          'Product Name': product.name,
-          'Raw Material ID': typeof rm.rawMaterialId === 'object' ? ((rm.rawMaterialId as any)?.id || '') : (rm.rawMaterialId || ''),
-          'Quantity': rm.quantity,
-          'Unit Cost': rm.unitCost ?? '',
-        }))
+        (product.rawMaterials || []).map((rm: any) => {
+          const rawId = typeof rm.rawMaterialId === 'object' ? ((rm.rawMaterialId as any)?.id || (rm.rawMaterialId as any)?._id || '') : (rm.rawMaterialId || '');
+          return {
+            'Material Code': product.materialCode || '',
+            'Product ID': product.id,
+            'Product Name': product.name,
+            'Packaging Material': masters.rawMaterials.find((item) => item.id === String(rawId))?.name || String(rawId),
+            'Role': rm.materialRole || 'packing',
+            'Quantity': rm.quantity,
+            'Unit Cost': rm.unitCost ?? '',
+          };
+        })
       );
       setExportProgress(80);
       
@@ -937,8 +1029,10 @@ const ProductListPage = () => {
       }
       setExportProgress(90);
 
-      const excelBuffer = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-      const data2 = new Blob([excelBuffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      const data2 = excelBlobWithDropdowns(wb, {
+        BOM: bomSheetDropdowns(masters),
+        Packaging: packagingSheetDropdowns(masters),
+      });
       
       setExportProgress(95);
       saveAs(data2, `selected_products_bom_${new Date().toISOString().split('T')[0]}.xlsx`);
@@ -1003,6 +1097,7 @@ const ProductListPage = () => {
           setExportProgress(55 + Math.floor((index / selectedProductsData.length) * 20));
         }
         return (product.processes || []).map(process => ({
+          'Material Code': product.materialCode || '',
           'Product ID': product.id,
           'Product Name': product.name,
           'Process Name': processNameMapping[process.processId || process.process || ''] || (process.processId || process.process || '')
@@ -1025,8 +1120,8 @@ const ProductListPage = () => {
       }
       setExportProgress(90);
 
-      const excelBuffer = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-      const data2 = new Blob([excelBuffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      const masters = await getExcelMasters();
+      const data2 = excelBlobWithDropdowns(wb, { Processes: processSheetDropdowns(masters) });
       
       setExportProgress(95);
       saveAs(data2, `selected_products_processes_${new Date().toISOString().split('T')[0]}.xlsx`);
@@ -1067,6 +1162,14 @@ const ProductListPage = () => {
       setExportProgress(20);
       
       const wb = XLSX.utils.book_new();
+      const masters = await getExcelMasters();
+      const styleListRes = await styleCodeService.list({ limit: 5000, sortBy: 'sortNo:asc,styleCode:asc' });
+      const styleList = ((styleListRes as any)?.results ?? styleListRes ?? []) as any[];
+      const styleById = new Map<string, any>();
+      (Array.isArray(styleList) ? styleList : []).forEach((style) => {
+        const id = String(style.id || style._id || '');
+        if (id) styleById.set(id, style);
+      });
 
       // Create Style Codes sheet for selected products only
       const styleCodesData = selectedProductsData.flatMap((product, index) => {
@@ -1075,12 +1178,25 @@ const ProductListPage = () => {
           setExportProgress(20 + Math.floor((index / selectedProductsData.length) * 60));
         }
         if (product.styleCodes && product.styleCodes.length > 0) {
-          return product.styleCodes.map(styleCode => ({
+          return sortByStyleSortNo(product.styleCodes.map((styleCode: any, styleIndex: number) => {
+            const id = typeof styleCode === 'object' && styleCode
+              ? String(styleCode.id || styleCode._id || '')
+              : String(styleCode || '');
+            const style = styleById.get(id) || (typeof styleCode === 'object' ? styleCode : null);
+            return {
+              styleCode: style?.styleCode || masters.styles.find((item) => item.id === id)?.name || '',
+              sortNo: storedItemStyleSort(product.styleCodeSorts, id) ?? styleIndex + 1,
+              eanCode: style?.eanCode || '',
+              mrp: style?.mrp ?? '',
+            };
+          })).map((style) => ({
+            'Material Code': product.materialCode || '',
             'Product ID': product.id,
             'Product Name': product.name,
-            'Style Code': styleCode.styleCode || '',
-            'EAN Code': styleCode.eanCode || '',
-            'MRP': styleCode.mrp || 0
+            'Sort No': style.sortNo,
+            'Style Code': style.styleCode,
+            'EAN Code': style.eanCode,
+            'MRP': style.mrp
           }));
         }
         return [];
@@ -1102,8 +1218,7 @@ const ProductListPage = () => {
       }
       setExportProgress(90);
 
-      const excelBuffer = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-      const data2 = new Blob([excelBuffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      const data2 = excelBlobWithDropdowns(wb, { 'Style Codes': styleSheetDropdowns(masters) });
       
       setExportProgress(95);
       saveAs(data2, `selected_products_style_codes_${new Date().toISOString().split('T')[0]}.xlsx`);
@@ -1122,10 +1237,12 @@ const ProductListPage = () => {
     }
   };
 
-  const handleDownloadTemplate = () => {
+  const handleDownloadTemplate = async () => {
     try {
       const wb = XLSX.utils.book_new();
-      const allowedFields = getAllowedFields();
+      const masters = await getExcelMasters();
+      const allowedFields = getAllowedFields(masters);
+      const includeBom = !isDesign && !isFinal;
 
       /**
        * Builds one example template row using current role columns.
@@ -1133,25 +1250,34 @@ const ProductListPage = () => {
        */
       const buildTemplateRow = (exampleNum: number) => {
         const row: Record<string, any> = {};
-        if (allowedFields.includes('ID')) row['ID'] = exampleNum === 1 ? '680c7a2bc30d1e00643b84e8' : '68246cc23d04e20065d3d60a';
+        const category = masters.categories[exampleNum - 1]?.name || masters.categories[0]?.name || '';
+        const fabric = masters.fabrics[exampleNum - 1]?.name || '';
+        if (allowedFields.includes('ID')) row['ID'] = '';
+        if (allowedFields.includes('Material Code')) row['Material Code'] = exampleNum === 1 ? 'MAT-001' : 'MAT-002';
         if (allowedFields.includes('Name')) row['Name'] = `Example Product ${exampleNum}`;
-        if (allowedFields.includes('Category')) row['Category'] = exampleNum === 1 ? 'Electronics' : 'Clothing';
-        if (allowedFields.includes('Software Code')) row['Software Code'] = exampleNum === 1 ? 'PRD-M9XTTW8I-85T1C' : 'PRD-MANS85IE-BW0YJ';
-        if (allowedFields.includes('Article Name')) row['Article Name'] = exampleNum === 1 ? 'Article A' : 'Article B';
+        if (allowedFields.includes('Category')) row['Category'] = category;
+        if (allowedFields.includes('Software Code')) row['Software Code'] = '';
         if (allowedFields.includes('Vendor Code')) row['Vendor Code'] = exampleNum === 1 ? '456' : '';
-        if (allowedFields.includes('Vendor Name')) row['Vendor Name'] = exampleNum === 1 ? 'Vendor One' : '';
         if (allowedFields.includes('Pieces per Cut')) row['Pieces per Cut'] = exampleNum === 1 ? 3 : 4;
         if (allowedFields.includes('HSN Code')) row['HSN Code'] = exampleNum === 1 ? '6109' : '';
         if (allowedFields.includes('GST')) row['GST'] = exampleNum === 1 ? '5' : '12';
         if (allowedFields.includes('Production Type')) row['Production Type'] = exampleNum === 1 ? 'normal' : 'embroidery';
-        if (allowedFields.includes('Factory Code')) row['Factory Code'] = exampleNum === 1 ? '789' : 'FAC-67890';
+        if (allowedFields.includes('Factory Code')) row['Factory Code'] = '';
         if (allowedFields.includes('Description')) row['Description'] = exampleNum === 1 ? 'Example product description' : 'Another example product';
-        if (allowedFields.includes('Needles')) row['Needles'] = exampleNum === 1 ? '7 GG' : '10 GG';
-        if (allowedFields.includes('Material Code')) row['Material Code'] = '';
+        if (allowedFields.includes('Fabric Sort No')) row['Fabric Sort No'] = fabric;
+        if (allowedFields.includes('Size')) row['Size'] = exampleNum === 1 ? '47*47' : '45*45';
+        if (allowedFields.includes('UOM')) row['UOM'] = 'CM';
+        if (allowedFields.includes('Pcs per meter')) row['Pcs per meter'] = exampleNum === 1 ? 5.9 : 6.2;
+        masters.attributes.forEach((attr) => {
+          if (allowedFields.includes(attr.name)) row[attr.name] = attr.values[exampleNum - 1] || attr.values[0] || '';
+        });
         if (!isProduction && !isDesign) {
-          row['Style Code ID 1'] = exampleNum === 1 ? '6990090b7cd417242c5e848f' : '';
-          row['Style Code ID 2'] = '';
-          row['Style Code ID 3'] = '';
+          row['Style Code 1'] = masters.styles[exampleNum - 1]?.name || '';
+          row['Sort No 1'] = masters.styles[exampleNum - 1]?.sortNo ?? 1;
+          row['Style Code 2'] = '';
+          row['Sort No 2'] = '';
+          row['Style Code 3'] = '';
+          row['Sort No 3'] = '';
         }
         return row;
       };
@@ -1160,25 +1286,37 @@ const ProductListPage = () => {
       
       const ws = XLSX.utils.json_to_sheet(templateData);
       XLSX.utils.book_append_sheet(wb, ws, 'Products');
+      if (includeBom) {
+        appendItemDetailSheets(wb, templateData.map((row, index) => ({
+          id: String(index),
+          materialCode: row['Material Code'],
+          bom: row['Fabric Sort No'] ? [{
+            fabricCatalogId: { fabricSortNo: row['Fabric Sort No'] },
+            sizeLabel: row['Size'],
+            uom: row['UOM'],
+            piecesPerMeter: Number(row['Pcs per meter']) || 0,
+          }] : [],
+          rawMaterials: [],
+          processes: [],
+        })), masters, true);
+      }
 
       const instructionsTemplate = [
         { 'Instructions': 'How to use this template:', '': '' },
-        { 'Instructions': '1. The Products sheet columns match the item form fields for your user role.', '': '' },
+        { 'Instructions': '1. The Products sheet columns match the item form fields for your user role. Replace the example rows before importing.', '': '' },
         { 'Instructions': `2. Required fields: ${getRequiredFields()}`, '': '' },
-        { 'Instructions': '3. Optional: Vendor Code, Vendor Name, Article Name, Pieces per Cut (3 or 4), HSN Code, GST, Material Code, Description, Style Code IDs.', '': '' },
-        { 'Instructions': '4. Category must be the exact category name from masters (not ID). System maps name → id.', '': '' },
-        { 'Instructions': '5. ID: leave empty to create; include ID to update an existing product.', '': '' },
+        { 'Instructions': '3. Optional: Name, Factory Code, Vendor Code, Pieces per Cut, HSN Code, GST, Description, Style Codes.', '': '' },
+        { 'Instructions': '4. Category, Production Type, Pieces per Cut, Fabric Sort No, Size, UOM, attributes, and Style Codes have dropdowns. Pick a value from the dropdown.', '': '' },
+        { 'Instructions': '5. ID: leave empty to create a new item. Include ID, or an existing Material Code, to update that item.', '': '' },
         { 'Instructions': '6. Software Code: leave empty on create (auto-generated); keep for reference on updates.', '': '' },
-        { 'Instructions': '7. Production Type: normal | embroidery | sticker.', '': '' },
-        { 'Instructions': '8. Style Code ID 1, 2, 3…: IDs from Style Code master only (admin/final roles).', '': '' },
-        { 'Instructions': '9. Needles: option value name from attribute master (e.g. "7 GG"). ID or name accepted; import stores the name.', '': '' },
-        { 'Instructions': '10. Material Code: free text. Leave blank if none.', '': '' },
+        { 'Instructions': '7. Material Code is required and must be unique.', '': '' },
+        { 'Instructions': '8. Fabric Sort No is the fabric master sort number used to build the item. Extra fabrics can be listed on the BOM sheet.', '': '' },
+        { 'Instructions': '9. BOM, Packaging, and Processes sheets are linked by Material Code.', '': '' },
       ];
       const wsInstructions = XLSX.utils.json_to_sheet(instructionsTemplate);
       XLSX.utils.book_append_sheet(wb, wsInstructions, 'Instructions');
 
-      const excelBuffer = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-      const data = new Blob([excelBuffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      const data = excelBlobWithDropdowns(wb, itemWorkbookDropdowns(masters, includeBom));
       
       saveAs(data, 'product_template.xlsx');
       toast.success('Template downloaded successfully');
@@ -1188,31 +1326,19 @@ const ProductListPage = () => {
     }
   };
 
-  const handleDownloadAttributesTemplate = () => {
+  const handleDownloadAttributesTemplate = async () => {
     try {
       const wb = XLSX.utils.book_new();
+      const masters = await getExcelMasters();
 
       // Create Attributes template
-      const attributesTemplateData = [
-        {
-          'Product ID': '680c7a2bc30d1e00643b84e8',
-          'Product Name': 'Example Product 1',
-          'Attribute Name': 'Color',
-          'Attribute Value': 'Red'
-        },
-        {
-          'Product ID': '680c7a2bc30d1e00643b84e8',
-          'Product Name': 'Example Product 1',
-          'Attribute Name': 'Size',
-          'Attribute Value': 'Large'
-        },
-        {
-          'Product ID': '68246cc23d04e20065d3d60a',
-          'Product Name': 'Example Product 2',
-          'Attribute Name': 'Material',
-          'Attribute Value': 'Cotton'
-        }
-      ];
+      const attributesTemplateData = (masters.attributes.length ? masters.attributes.slice(0, 3) : [{ id: '', name: '', values: [] }]).map((attr, index) => ({
+        'Material Code': masters.materialCodes[index] || masters.materialCodes[0] || '',
+        'Product ID': '',
+        'Product Name': '',
+        'Attribute Name': attr.name,
+        'Attribute Value': attr.values[0] || '',
+      }));
       
       const ws = XLSX.utils.json_to_sheet(attributesTemplateData);
       XLSX.utils.book_append_sheet(wb, ws, 'Attributes');
@@ -1228,7 +1354,7 @@ const ProductListPage = () => {
           '': ''
         },
         {
-          'Instructions': '2. Product ID is required and must be a valid product ID from your system.',
+          'Instructions': '2. Select Material Code from the dropdown. Product ID is optional.',
           '': ''
         },
         {
@@ -1263,8 +1389,7 @@ const ProductListPage = () => {
       const wsInstructions = XLSX.utils.json_to_sheet(instructionsTemplate);
       XLSX.utils.book_append_sheet(wb, wsInstructions, 'Instructions');
 
-      const excelBuffer = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-      const data = new Blob([excelBuffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      const data = excelBlobWithDropdowns(wb, { Attributes: attributeSheetDropdowns(masters) });
       
       saveAs(data, 'attributes_import_template.xlsx');
       toast.success('Attributes template downloaded successfully');
@@ -1274,28 +1399,31 @@ const ProductListPage = () => {
     }
   };
 
-  const handleDownloadBOMTemplate = () => {
+  const handleDownloadBOMTemplate = async () => {
     try {
       const wb = XLSX.utils.book_new();
+      const masters = await getExcelMasters();
 
       // Create BOM template
       const bomTemplateData = [
         {
-          'Product ID': '680c7a2bc30d1e00643b84e8',
-          'Product Name': 'Example Product 1',
-          'Sort No': 'H0001W',
+          'Material Code': masters.materialCodes[0] || '',
+          'Product ID': '',
+          'Product Name': '',
+          'Sort No': masters.fabrics[0]?.name || '',
           'Size': '47*47',
           'UOM': 'CM',
-          'Pcs per meter': 5.9,
+          'Pcs per meter': '',
           'Unit Cost': ''
         },
         {
-          'Product ID': '680c7a2bc30d1e00643b84e8',
-          'Product Name': 'Example Product 1',
-          'Sort No': 'H0002W',
+          'Material Code': masters.materialCodes[1] || masters.materialCodes[0] || '',
+          'Product ID': '',
+          'Product Name': '',
+          'Sort No': masters.fabrics[1]?.name || masters.fabrics[0]?.name || '',
           'Size': '45*45',
           'UOM': 'CM',
-          'Pcs per meter': 6.2,
+          'Pcs per meter': '',
           'Unit Cost': ''
         }
       ];
@@ -1314,7 +1442,7 @@ const ProductListPage = () => {
           '': ''
         },
         {
-          'Instructions': '2. Do not change Product ID. It must be the product id from Export by BOM.',
+          'Instructions': '2. Select Material Code from the dropdown. Product ID is optional.',
           '': ''
         },
         {
@@ -1341,8 +1469,7 @@ const ProductListPage = () => {
       const wsInstructions = XLSX.utils.json_to_sheet(instructionsTemplate);
       XLSX.utils.book_append_sheet(wb, wsInstructions, 'Instructions');
 
-      const excelBuffer = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-      const data = new Blob([excelBuffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      const data = excelBlobWithDropdowns(wb, { BOM: bomSheetDropdowns(masters) });
       
       saveAs(data, 'bom_import_template.xlsx');
       toast.success('BOM template downloaded successfully');
@@ -1352,28 +1479,18 @@ const ProductListPage = () => {
     }
   };
 
-  const handleDownloadProcessesTemplate = () => {
+  const handleDownloadProcessesTemplate = async () => {
     try {
       const wb = XLSX.utils.book_new();
+      const masters = await getExcelMasters();
 
       // Create Processes template
-      const processesTemplateData = [
-        {
-          'Product ID': '680c7a2bc30d1e00643b84e8',
-          'Product Name': 'Example Product 1',
-          'Process Name': 'Cutting Process'
-        },
-        {
-          'Product ID': '680c7a2bc30d1e00643b84e8',
-          'Product Name': 'Example Product 1',
-          'Process Name': 'Sewing Process'
-        },
-        {
-          'Product ID': '68246cc23d04e20065d3d60a',
-          'Product Name': 'Example Product 2',
-          'Process Name': 'Cutting Process'
-        }
-      ];
+      const processesTemplateData = (masters.processes.length ? masters.processes.slice(0, 3) : [{ id: '', name: '' }]).map((process, index) => ({
+        'Material Code': masters.materialCodes[index] || masters.materialCodes[0] || '',
+        'Product ID': '',
+        'Product Name': '',
+        'Process Name': process.name,
+      }));
       
       const ws = XLSX.utils.json_to_sheet(processesTemplateData);
       XLSX.utils.book_append_sheet(wb, ws, 'Processes');
@@ -1389,7 +1506,7 @@ const ProductListPage = () => {
           '': ''
         },
         {
-          'Instructions': '2. Product ID is required and must be a valid product ID from your system.',
+          'Instructions': '2. Select Material Code from the dropdown. Product ID is optional.',
           '': ''
         },
         {
@@ -1412,8 +1529,7 @@ const ProductListPage = () => {
       const wsInstructions = XLSX.utils.json_to_sheet(instructionsTemplate);
       XLSX.utils.book_append_sheet(wb, wsInstructions, 'Instructions');
 
-      const excelBuffer = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-      const data = new Blob([excelBuffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      const data = excelBlobWithDropdowns(wb, { Processes: processSheetDropdowns(masters) });
       
       saveAs(data, 'processes_import_template.xlsx');
       toast.success('Processes template downloaded successfully');
@@ -1423,34 +1539,21 @@ const ProductListPage = () => {
     }
   };
 
-  const handleDownloadStyleCodesTemplate = () => {
+  const handleDownloadStyleCodesTemplate = async () => {
     try {
       const wb = XLSX.utils.book_new();
+      const masters = await getExcelMasters();
 
       // Create Style Codes template
-      const styleCodesTemplateData = [
-        {
-          'Product ID': '680c7a2bc30d1e00643b84e8',
-          'Product Name': 'Example Product 1',
-          'Style Code': 'STY-12345',
-          'EAN Code': '1234567890123',
-          'MRP': 299.99
-        },
-        {
-          'Product ID': '680c7a2bc30d1e00643b84e8',
-          'Product Name': 'Example Product 1',
-          'Style Code': 'STY-12346',
-          'EAN Code': '1234567890124',
-          'MRP': 349.99
-        },
-        {
-          'Product ID': '68246cc23d04e20065d3d60a',
-          'Product Name': 'Example Product 2',
-          'Style Code': 'STY-67890',
-          'EAN Code': '9876543210987',
-          'MRP': 199.99
-        }
-      ];
+      const styleCodesTemplateData = (masters.styles.length ? masters.styles.slice(0, 3) : [{ id: '', name: '' }]).map((style, index) => ({
+        'Material Code': masters.materialCodes[index] || masters.materialCodes[0] || '',
+        'Product ID': '',
+        'Product Name': '',
+        'Sort No': style.sortNo ?? 1,
+        'Style Code': style.name,
+        'EAN Code': '',
+        'MRP': '',
+      }));
       
       const ws = XLSX.utils.json_to_sheet(styleCodesTemplateData);
       XLSX.utils.book_append_sheet(wb, ws, 'Style Codes');
@@ -1466,7 +1569,7 @@ const ProductListPage = () => {
           '': ''
         },
         {
-          'Instructions': '2. Product ID is required and must be a valid product ID from your system.',
+          'Instructions': '2. Select Material Code from the dropdown. Product ID is optional.',
           '': ''
         },
         {
@@ -1474,11 +1577,11 @@ const ProductListPage = () => {
           '': ''
         },
         {
-          'Instructions': '4. Style Code, EAN Code, and MRP are all required fields.',
+          'Instructions': '4. Select Style Code from the dropdown. EAN Code and MRP are for reference only.',
           '': ''
         },
         {
-          'Instructions': '5. MRP must be a positive number (greater than or equal to 0).',
+          'Instructions': '5. MRP is optional. If given, it must be 0 or more.',
           '': ''
         },
         {
@@ -1497,8 +1600,7 @@ const ProductListPage = () => {
       const wsInstructions = XLSX.utils.json_to_sheet(instructionsTemplate);
       XLSX.utils.book_append_sheet(wb, wsInstructions, 'Instructions');
 
-      const excelBuffer = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-      const data = new Blob([excelBuffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      const data = excelBlobWithDropdowns(wb, { 'Style Codes': styleSheetDropdowns(masters) });
       
       saveAs(data, 'style_codes_import_template.xlsx');
       toast.success('Style Codes template downloaded successfully');
@@ -1525,6 +1627,10 @@ const ProductListPage = () => {
           if (!productsSheet) {
             throw new Error('Products sheet not found in the Excel file');
           }
+          const excelMasters = await getExcelMasters();
+          const bomSheetRows = readExcelSheet(workbook, 'BOM');
+          const packagingSheetRows = readExcelSheet(workbook, 'Packaging');
+          const processSheetRows = readExcelSheet(workbook, 'Processes');
           const rawProductsData = XLSX.utils.sheet_to_json<any>(productsSheet, { defval: '' });
           // Normalize rows: trim header keys so "Name ", " Style Code ID 1 " etc. match expected keys
           const productsData = rawProductsData.map((row: any) => {
@@ -1534,7 +1640,7 @@ const ProductListPage = () => {
               if (key) normalized[key] = row[k];
             });
             return normalized;
-          });
+          }).filter((row: any) => Object.values(row).some((value) => String(value ?? '').trim() !== ''));
           console.log('Parsed products data:', productsData);
 
           const getRowVal = (row: any, key: string) => {
@@ -1559,7 +1665,7 @@ const ProductListPage = () => {
           // Fetch categories, style codes, and product-attributes for mapping
           const [categoriesResponse, styleCodesListRes, attributesResponse] = await Promise.all([
             axios.get(`${API_BASE_URL}/categories?page=1&limit=10000`),
-            styleCodeService.list({ limit: 5000, sortBy: 'styleCode:asc' }),
+            styleCodeService.list({ limit: 5000, sortBy: 'sortNo:asc,styleCode:asc' }),
             axios.get(`${API_BASE_URL}/product-attributes?page=1&limit=10000`)
           ]);
           const allCategories = categoriesResponse.data.results || [];
@@ -1606,24 +1712,45 @@ const ProductListPage = () => {
           // Extract style code IDs: prefer "Style Code ID 1", else resolve "Style Code 1" via master lookup (use getRowVal so export/template column names match)
           const extractStyleCodeIds = (row: any): string[] => {
             const ids: string[] = [];
-            let index = 1;
-            while (true) {
+            const lastIndex = highestStyleCodeIndex(row || {});
+            for (let index = 1; index <= lastIndex; index++) {
               const idKey = `Style Code ID ${index}`;
               const idVal = String(getRowVal(row, idKey) ?? '').trim();
               if (idVal) {
-                ids.push(idVal);
-                index++;
+                if (!ids.includes(idVal)) ids.push(idVal);
                 continue;
               }
               const styleCodeKey = `Style Code ${index}`;
               const styleCodeVal = String(getRowVal(row, styleCodeKey) ?? '').trim();
-              if (!styleCodeVal) break;
+              if (!styleCodeVal) continue;
               const resolvedId = styleCodeToIdMap[styleCodeVal.toLowerCase()];
-              if (resolvedId) ids.push(resolvedId);
-              index++;
-              if (index > 20) break;
+              if (resolvedId) {
+                if (!ids.includes(resolvedId)) ids.push(resolvedId);
+              } else detailErrors.push(`Style Code "${styleCodeVal}" is not in the style code master`);
             }
             return ids;
+          };
+
+          /**
+           * Extract this item's Sort No N values beside Style Code N.
+           * @param row - Spreadsheet row
+           */
+          const extractStyleCodeSorts = (row: any): Array<{ styleCode: string; sortNo: number }> => {
+            const sorts: Array<{ styleCode: string; sortNo: number }> = [];
+            const lastIndex = highestStyleCodeIndex(row || {});
+            for (let index = 1; index <= lastIndex; index++) {
+              const idVal = String(getRowVal(row, `Style Code ID ${index}`) ?? '').trim();
+              const styleCodeVal = String(getRowVal(row, `Style Code ${index}`) ?? '').trim();
+              const styleId = idVal || (styleCodeVal ? styleCodeToIdMap[styleCodeVal.toLowerCase()] : '');
+              if (!styleId || sorts.some((entry) => entry.styleCode === styleId)) continue;
+              try {
+                const sortNo = parseSortNo(getRowVal(row, `Sort No ${index}`)) ?? index;
+                sorts.push({ styleCode: styleId, sortNo });
+              } catch (error) {
+                detailErrors.push(error instanceof Error ? error.message : 'Invalid Sort No');
+              }
+            }
+            return sorts;
           };
 
           /**
@@ -1644,9 +1771,7 @@ const ProductListPage = () => {
            * @param productData - Mutable import payload
            */
           const applySharedOptionalFields = (row: any, productData: any) => {
-            productData.articleName = String(getRowVal(row, 'Article Name') ?? '').trim() || '';
             productData.vendorCode = String(getRowVal(row, 'Vendor Code') ?? '').trim() || '';
-            productData.vendorName = String(getRowVal(row, 'Vendor Name') ?? '').trim() || '';
             productData.hsnCode = String(getRowVal(row, 'HSN Code') ?? '').trim() || '';
             productData.gst = String(getRowVal(row, 'GST') ?? '').trim() || '';
             const piecesRaw = String(getRowVal(row, 'Pieces per Cut') ?? '').trim();
@@ -1655,6 +1780,19 @@ const ProductListPage = () => {
               if (pieces === 3 || pieces === 4) productData.piecesPerCut = pieces;
             }
           };
+
+          const detailErrors: string[] = [];
+          const existingByMaterial = new Map<string, string>();
+          try {
+            const existingRes = await axios.get(`${API_ENDPOINTS.products}?limit=100000`);
+            (existingRes.data?.results || []).forEach((existing: Product) => {
+              const code = String(existing.materialCode || '').trim().toLowerCase();
+              if (code) existingByMaterial.set(code, existing.id);
+            });
+          } catch (error) {
+            console.error('Could not load existing material codes:', error);
+            throw new Error('Could not check existing material codes. Please try again.');
+          }
 
           // Transform data for bulk import — columns match Template / Export / form
           const transformedProducts = validProducts.map((row: any) => {
@@ -1665,6 +1803,7 @@ const ProductListPage = () => {
             };
 
             const styleCodeIds = !isProduction && !isDesign ? extractStyleCodeIds(row) : [];
+            const styleCodeSorts = !isProduction && !isDesign ? extractStyleCodeSorts(row) : [];
             const needlesVal = String(getRowVal(row, 'Needles') ?? '').trim();
             if (needlesVal) {
               productData.attributes = productData.attributes || {};
@@ -1674,17 +1813,35 @@ const ProductListPage = () => {
             const materialCodeVal = String(getRowVal(row, 'Material Code') ?? '').trim();
             if (materialCodeVal) {
               productData.materialCode = materialCodeVal;
+              const existingId = existingByMaterial.get(materialCodeVal.toLowerCase());
+              if (!productData.id && existingId) productData.id = existingId;
             }
 
             const productionTypeVal = String(getRowVal(row, 'Production Type') ?? '').trim().toLowerCase();
             if (productionTypeVal) productData.productionType = productionTypeVal;
+
+            if (!isDesign && !isFinal) {
+              const fabricBom = readFabricBom(materialCodeVal, row, bomSheetRows, excelMasters, detailErrors);
+              if (fabricBom.length) productData.bom = fabricBom;
+              const packaging = readPackagingBom(materialCodeVal, packagingSheetRows, excelMasters, detailErrors);
+              if (packaging.length) productData.rawMaterials = packaging;
+              const processes = readProcesses(materialCodeVal, processSheetRows, excelMasters, detailErrors);
+              if (processes.length) productData.processes = processes;
+            }
+            const attributes = readItemAttributes(row, excelMasters);
+            if (Object.keys(attributes).length) {
+              productData.attributes = { ...(productData.attributes || {}), ...attributes };
+            }
 
             if (isProduction) {
               productData.factoryCode = String(getRowVal(row, 'Factory Code') ?? '').trim() || '';
             } else if (isFinal) {
               productData.factoryCode = String(getRowVal(row, 'Factory Code') ?? '').trim() || '';
               productData.description = String(getRowVal(row, 'Description') ?? '').trim() || '';
-              if (styleCodeIds.length > 0) productData.styleCodes = styleCodeIds;
+              if (styleCodeIds.length > 0) {
+                productData.styleCodes = styleCodeIds;
+                productData.styleCodeSorts = styleCodeSorts;
+              }
             } else if (isDesign) {
               productData.name = String(getRowVal(row, 'Name') ?? '').trim() || '';
               productData.softwareCode = (() => {
@@ -1703,30 +1860,35 @@ const ProductListPage = () => {
               productData.factoryCode = String(getRowVal(row, 'Factory Code') ?? '').trim() || '';
               productData.description = String(getRowVal(row, 'Description') ?? '').trim() || '';
               applySharedOptionalFields(row, productData);
-              if (styleCodeIds.length > 0) productData.styleCodes = styleCodeIds;
+              if (styleCodeIds.length > 0) {
+                productData.styleCodes = styleCodeIds;
+                productData.styleCodeSorts = styleCodeSorts;
+              }
             }
 
             return productData;
           });
 
           // Role-aligned required-field checks (vendor code optional)
-          const validationErrors: string[] = [];
+          const validationErrors: string[] = [
+            ...detailErrors,
+            ...duplicateMaterialCodeErrors(transformedProducts.map((p: any) => String(p.materialCode || ''))),
+          ];
           transformedProducts.forEach((p: any, index: number) => {
             const rowLabel = `Row ${index + 1}${p.name ? ` (${p.name})` : ''}`;
+            validationErrors.push(...validateItemSelects(validProducts[index], excelMasters, rowLabel));
             const isUpdate = Boolean(p.id);
+            if (!isUpdate && !String(p.materialCode || '').trim()) {
+              validationErrors.push(`${rowLabel}: Material Code is required for new products`);
+            }
             if (isProduction) {
               if (!isUpdate) validationErrors.push(`${rowLabel}: ID is required (production import updates existing products only)`);
-              if (!String(p.factoryCode || '').trim()) validationErrors.push(`${rowLabel}: Factory Code is required`);
             } else if (isFinal) {
               if (!isUpdate) validationErrors.push(`${rowLabel}: ID is required (final import updates existing products only)`);
-              if (!String(p.factoryCode || '').trim()) validationErrors.push(`${rowLabel}: Factory Code is required`);
             } else if (isDesign) {
-              if (!isUpdate && !String(p.name || '').trim()) validationErrors.push(`${rowLabel}: Name is required for new products`);
               if (!isUpdate && !p.category) validationErrors.push(`${rowLabel}: Category is required for new products`);
-            } else {
-              if (!isUpdate && !String(p.name || '').trim()) validationErrors.push(`${rowLabel}: Name is required for new products`);
-              if (!isUpdate && !p.category) validationErrors.push(`${rowLabel}: Category is required for new products`);
-              if (!String(p.factoryCode || '').trim()) validationErrors.push(`${rowLabel}: Factory Code is required`);
+            } else if (!isUpdate && !p.category) {
+              validationErrors.push(`${rowLabel}: Category is required for new products`);
             }
           });
           if (validationErrors.length > 0) {
@@ -1737,7 +1899,6 @@ const ProductListPage = () => {
           }
 
           setImportProgress(75);
-
           // For updates (rows with ID), fetch existing product and merge attributes, bom, processes so they are not cleared by backend
           const BATCH_SIZE = 10;
           const toMerge = transformedProducts.filter((p: any) => p.id);
@@ -1770,9 +1931,38 @@ const ProductListPage = () => {
             }
             const payload: any = { ...productData };
             payload.attributes = Object.keys(mergedAttributes).length > 0 ? mergedAttributes : undefined;
-            // Preserve BOM and processes so backend does not clear them
-            if (existing.bom && existing.bom.length > 0) payload.bom = existing.bom;
-            if (existing.processes && existing.processes.length > 0) payload.processes = existing.processes;
+            // Keep existing BOM and processes unless the Excel file supplied replacements
+            if (productData.bom && productData.bom.length > 0) payload.bom = productData.bom;
+            else if (existing.bom && existing.bom.length > 0) payload.bom = existing.bom.map((line: any) => ({
+              fabricCatalogId: bomFabricId(line.fabricCatalogId) || String(line.yarnCatalogId || ''),
+              fabricName: line.fabricName || '',
+              quantity: line.quantity ?? 0,
+              ...(line.piecesPerMeter ? { piecesPerMeter: line.piecesPerMeter } : {}),
+              sizeLabel: line.sizeLabel || '',
+              uom: line.uom || 'CM',
+              unitCost: line.unitCost ?? 0,
+              ...(line.bomLineId ? { bomLineId: line.bomLineId } : {}),
+            })).filter((line: any) => line.fabricCatalogId);
+            const existingProcesses = (existing.processes || [])
+              .map((line: any) => ({ processId: String(line.processId?.id || line.processId || line.process || '') }))
+              .filter((line: any) => line.processId);
+            const typeChanged = Boolean(productData.productionType)
+              && itemProcessRoute(productData.productionType) !== itemProcessRoute(existing.productionType);
+            const importedProcesses = productData.processes && productData.processes.length > 0 ? productData.processes : existingProcesses;
+            if (typeChanged && (!productData.processes?.length || sameProcessSequence(importedProcesses, existingProcesses) || sameProcessSequence(importedProcesses, defaultProcessesForType(excelMasters.processes, existing.productionType)))) {
+              payload.processes = defaultProcessesForType(excelMasters.processes, productData.productionType);
+            } else if (productData.processes && productData.processes.length > 0) payload.processes = productData.processes;
+            else if (existingProcesses.length > 0) payload.processes = existingProcesses;
+            if (productData.rawMaterials && productData.rawMaterials.length > 0) payload.rawMaterials = productData.rawMaterials;
+            else if (existing.rawMaterials && existing.rawMaterials.length > 0) {
+              payload.rawMaterials = existing.rawMaterials.map((line: any) => ({
+                rawMaterialId: String(line.rawMaterialId?.id || line.rawMaterialId?._id || line.rawMaterialId || ''),
+                quantity: line.quantity ?? 0,
+                unitCost: line.unitCost ?? 0,
+                materialRole: line.materialRole || 'packing',
+                ...(line.bomLineId ? { bomLineId: line.bomLineId } : {}),
+              })).filter((line: any) => line.rawMaterialId);
+            }
             return payload;
           });
 
@@ -1847,6 +2037,7 @@ const ProductListPage = () => {
             throw new Error('Attributes sheet not found in the Excel file');
           }
           const attributesData = XLSX.utils.sheet_to_json<any>(attributesSheet);
+          await attachProductIdsByMaterialCode(attributesData);
           console.log('Parsed attributes data:', attributesData);
 
           // Filter out rows without required fields
@@ -2033,6 +2224,7 @@ const ProductListPage = () => {
             });
             return normalized;
           });
+          await attachProductIdsByMaterialCode(bomData);
           console.log('Parsed BOM data:', bomData);
 
           // Blank export rows (product only) are skipped. A fabric key with no consumption is an error later.
@@ -2249,6 +2441,7 @@ const ProductListPage = () => {
             throw new Error('Processes sheet not found in the Excel file');
           }
           const processesData = XLSX.utils.sheet_to_json<any>(processesSheet);
+          await attachProductIdsByMaterialCode(processesData);
           console.log('Parsed processes data:', processesData);
 
           // Filter out rows without required fields
@@ -2397,15 +2590,16 @@ const ProductListPage = () => {
             throw new Error('Style Codes sheet not found in the Excel file');
           }
           const styleCodesData = XLSX.utils.sheet_to_json<any>(styleCodesSheet);
+          await attachProductIdsByMaterialCode(styleCodesData);
           console.log('Parsed style codes data:', styleCodesData);
 
           // Filter out rows without required fields
           const validStyleCodes = styleCodesData.filter((row: any) => {
-            return row['Product ID'] && row['Style Code'] && row['EAN Code'] && row['MRP'] !== undefined;
+            return row['Product ID'] && row['Style Code'];
           });
 
           if (validStyleCodes.length === 0) {
-            toast.error('No valid style codes found in the Excel file. Please ensure Product ID, Style Code, EAN Code, and MRP are provided.');
+            toast.error('No valid style codes found in the Excel file. Please ensure Material Code and Style Code are provided.');
             setImportProgress(null);
             toast.dismiss(loadingToast);
             return;
@@ -2413,29 +2607,41 @@ const ProductListPage = () => {
 
           setImportProgress(50);
 
-          // Group style codes by product ID
-          const productStyleCodes: Record<string, StyleCode[]> = {};
+          // Group style code master IDs by product ID
+          const masters = await getExcelMasters();
+          const styleIds = nameToId(masters.styles);
+          const productStyleCodes: Record<string, string[]> = {};
+          const productStyleSorts: Record<string, Array<{ styleCode: string; sortNo: number }>> = {};
           const validationErrors: string[] = [];
 
           validStyleCodes.forEach((row: any) => {
             const productId = row['Product ID'].toString().trim();
             const styleCode = row['Style Code'].toString().trim();
-            const eanCode = row['EAN Code'].toString().trim();
-            const mrp = parseFloat(row['MRP']?.toString() || '0');
-            
-            if (isNaN(mrp) || mrp < 0) {
-              validationErrors.push(`Product ${productId}: Invalid MRP value "${row['MRP']}"`);
+            const styleId = styleIds[styleCode.toLowerCase()];
+            if (!styleId) {
+              validationErrors.push(`Product ${productId}: Style Code "${styleCode}" is not in the style code master`);
               return;
             }
-            
+            let sortNo: number | null = null;
+            try {
+              sortNo = parseSortNo(row['Sort No']);
+            } catch (error) {
+              validationErrors.push(`Product ${productId}: ${error instanceof Error ? error.message : 'Invalid Sort No'}`);
+              return;
+            }
+            if (!productStyleSorts[productId]) productStyleSorts[productId] = [];
+            if (!productStyleSorts[productId].some((entry) => entry.styleCode === styleId)) {
+              productStyleSorts[productId].push({
+                styleCode: styleId,
+                sortNo: sortNo ?? productStyleSorts[productId].length + 1,
+              });
+            }
             if (!productStyleCodes[productId]) {
               productStyleCodes[productId] = [];
             }
-            productStyleCodes[productId].push({
-              styleCode,
-              eanCode,
-              mrp
-            });
+            if (!productStyleCodes[productId].includes(styleId)) {
+              productStyleCodes[productId].push(styleId);
+            }
           });
 
           // Show validation errors if any
@@ -2458,7 +2664,8 @@ const ProductListPage = () => {
           for (const [productId, styleCodes] of Object.entries(productStyleCodes)) {
             try {
               await axios.patch(`${API_ENDPOINTS.products}/${productId}`, {
-                styleCodes: styleCodes
+                styleCodes: styleCodes,
+                styleCodeSorts: productStyleSorts[productId] || [],
               });
               successCount++;
             } catch (error: any) {
@@ -2574,11 +2781,11 @@ const ProductListPage = () => {
       };
       const products = raw.map(row => {
         const name = getVal(row, 'name');
-        if (!name || name.trim() === '') return null;
-        const product: Record<string, unknown> = {
-          name: name.trim(),
-        };
         const id = getVal(row, 'id');
+        const materialCodeValue = getVal(row, 'materialCode') || getVal(row, 'Material Code');
+        if (!id && !materialCodeValue) return null;
+        const product: Record<string, unknown> = {};
+        if (name) product.name = name.trim();
         if (id) product.id = id;
         const knittingCode = getVal(row, 'knittingCode');
         if (knittingCode) product.knittingCode = knittingCode;
@@ -2598,7 +2805,7 @@ const ProductListPage = () => {
       }).filter((p): p is Record<string, unknown> => p != null) as unknown as ProductBulkRow[];
       if (products.length === 0) {
         toast.dismiss(loadingToast);
-        toast.error('No valid product rows (name required).');
+        toast.error('No valid product rows (Material Code required for new products).');
         setImportProgress(null);
         return;
       }
@@ -2921,12 +3128,11 @@ const ProductListPage = () => {
                   <th className="pl-[10px] pr-1 py-3 text-left w-10 border border-gray-200">
                     <input type="checkbox" checked={selectAll} onChange={handleSelectAll} className="rounded border-gray-200 text-purple-600 focus:ring-0 h-3.5 w-3.5" />
                   </th>
+                  <th className="px-1.5 py-3 text-left text-[11px] font-bold text-[#495057] uppercase tracking-wider border border-gray-200">Material Code</th>
                   <th className="px-1.5 py-3 text-left text-[11px] font-bold text-[#495057] uppercase tracking-wider border border-gray-200">Name</th>
                   {(!isDesign && !isProduction) || isFinal ? <th className="px-1.5 py-3 text-left text-[11px] font-bold text-[#495057] uppercase tracking-wider border border-gray-200">Style Codes</th> : null}
-                  {!isDesign && !isProduction && <th className="px-1.5 py-3 text-left text-[11px] font-bold text-[#495057] uppercase tracking-wider border border-gray-200">Internal Code</th>}
                   <th className="px-1.5 py-3 text-left text-[11px] font-bold text-[#495057] uppercase tracking-wider border border-gray-200">Category</th>
                   <th className="px-1.5 py-3 text-left text-[11px] font-bold text-[#495057] uppercase tracking-wider border border-gray-200">Factory Code</th>
-                  <th className="px-1.5 py-3 text-left text-[11px] font-bold text-[#495057] uppercase tracking-wider border border-gray-200">Material Code</th>
                   {isFinal && <th className="px-1.5 py-3 text-left text-[11px] font-bold text-[#495057] uppercase tracking-wider border border-gray-200">EAN Code</th>}
                   {isFinal && <th className="px-1.5 py-3 text-left text-[11px] font-bold text-[#495057] uppercase tracking-wider border border-gray-200">Description</th>}
                   {(canUpdate || canDelete) && (
@@ -2941,10 +3147,15 @@ const ProductListPage = () => {
                       <input type="checkbox" checked={selectedProducts.includes(product.id)} onChange={() => handleProductSelect(product.id)} className="rounded border-gray-200 text-purple-600 focus:ring-0 h-3.5 w-3.5" />
                     </td>
                     <td className="px-1.5 py-2.5 text-[12px] font-bold text-gray-900 border border-gray-200">
-                      <Link href={`/analytics/product-analysis/${product.id}`} className="text-purple-600 hover:text-purple-700 transition-colors">
-                        {product.name}
+                      <Link
+                        href={`/analytics/product-analysis/${product.id}`}
+                        className="text-purple-600 hover:text-purple-700 transition-colors"
+                        aria-label={`View analysis for material code ${product.materialCode || product.name || product.id}`}
+                      >
+                        {product.materialCode || '-'}
                       </Link>
                     </td>
+                    <td className="px-1.5 py-2.5 text-[12px] font-medium text-gray-600 border border-gray-200">{product.name || ''}</td>
                     {(!isDesign && !isProduction) || isFinal ? (
                       <td className="px-1.5 py-2.5 border border-gray-200">
                         {product.styleCodes && product.styleCodes.length > 0 ? (
@@ -2960,10 +3171,8 @@ const ProductListPage = () => {
                         )}
                       </td>
                     ) : null}
-                    {!isDesign && !isProduction && <td className="px-1.5 py-2.5 text-[12px] font-medium text-gray-600 border border-gray-200">{product.internalCode || ''}</td>}
                     <td className="px-1.5 py-2.5 text-[12px] font-semibold text-gray-600 border border-gray-200">{getCategoryName(product.category)}</td>
                     <td className="px-1.5 py-2.5 text-[12px] font-medium text-gray-600 border border-gray-200">{product.factoryCode || ''}</td>
-                    <td className="px-1.5 py-2.5 text-[12px] font-medium text-gray-600 border border-gray-200">{product.materialCode || ''}</td>
                     {isFinal && <td className="px-1.5 py-2.5 text-[12px] font-medium text-gray-600 border border-gray-200">{product.eanCode || ''}</td>}
                     {isFinal && <td className="px-1.5 py-2.5 text-[12px] font-medium text-gray-400 max-w-xs truncate border border-gray-200" title={product.description || ''}>{product.description || ''}</td>}
                     {(canUpdate || canDelete) && (
@@ -3007,14 +3216,16 @@ const ProductListPage = () => {
                 <table className="w-full border-collapse border border-gray-200">
                   <thead>
                     <tr className="bg-gray-50/30">
+                      <th className="px-1.5 py-3 text-left text-[11px] font-bold text-[#495057] uppercase tracking-wider border border-gray-200">Sort No</th>
                       <th className="px-1.5 py-3 text-left text-[11px] font-bold text-[#495057] uppercase tracking-wider border border-gray-200">Style Code</th>
-                      <th className="px-1.5 py-3 text-left text-[11px] font-bold text-[#495057] uppercase tracking-wider border border-gray-200">EAN Code</th>
+                      <th className="px-1.5 py-3 text-left text-[11px] font-bold text-[#495057] uppercase border border-gray-200">EAN Code</th>
                       <th className="px-1.5 py-3 text-left text-[11px] font-bold text-[#495057] uppercase tracking-wider border border-gray-200">MRP</th>
                     </tr>
                   </thead>
                   <tbody>
                     {selectedProductStyleCodes.map((styleCodeItem, index) => (
                       <tr key={index} className="hover:bg-gray-50/50 border border-gray-200">
+                        <td className="px-1.5 py-2.5 text-[12px] font-medium text-gray-900 border border-gray-200">{styleCodeItem.sortNo ?? '-'}</td>
                         <td className="px-1.5 py-2.5 text-[12px] font-medium text-gray-900 border border-gray-200">{styleCodeItem.styleCode || '-'}</td>
                         <td className="px-1.5 py-2.5 text-[12px] font-medium text-gray-900 border border-gray-200">{styleCodeItem.eanCode || '-'}</td>
                         <td className="px-1.5 py-2.5 text-[12px] font-medium text-gray-900 border border-gray-200">{styleCodeItem.mrp !== undefined ? styleCodeItem.mrp : '-'}</td>

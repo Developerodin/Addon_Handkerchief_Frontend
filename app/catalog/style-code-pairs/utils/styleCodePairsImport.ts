@@ -1,6 +1,8 @@
 import * as XLSX from 'xlsx'
 import { saveAs } from 'file-saver'
 import type { StyleCodePairCreatePayload } from '@/shared/services/styleCodePairsService'
+import { excelBlobWithDropdowns } from '../../items/components/itemExcelDropdowns'
+import { excelCell, cellText } from '../../style-codes/components/styleCodeExcel'
 
 /**
  * Normalize an Excel status cell to active|inactive.
@@ -66,25 +68,15 @@ export const extractBomFromRow = (
 export const mapRowToPairImportItem = (
   row: Record<string, unknown>
 ): StyleCodePairCreatePayload | null => {
-  const pairStyleCode = String(row.pairStyleCode ?? row['Pair Style Code'] ?? '').trim()
-  const eanCode = String(row.eanCode ?? row.EAN ?? row['EAN Code'] ?? '').trim()
-  const mrpRaw = row.mrp ?? row.MRP
-  const packRaw = row.pack ?? row.Pack
-  const mrp = mrpRaw === '' || mrpRaw === undefined || mrpRaw === null ? NaN : Number(mrpRaw)
-  const pack = packRaw === '' || packRaw === undefined || packRaw === null ? NaN : Number(packRaw)
-  const status = parseStatus(row.status ?? row.Status)
+  const pairStyleCode = cellText(excelCell(row, ['Pair Style Code', 'pairStyleCode']))
+  const eanCode = cellText(excelCell(row, ['EAN', 'eanCode', 'EAN Code']))
+  const mrpRaw = excelCell(row, ['MRP', 'mrp'])
+  const mrp = mrpRaw === '' || mrpRaw === undefined || mrpRaw === null ? null : Number(mrpRaw)
+  const status = parseStatus(excelCell(row, ['Status', 'status']))
   const styleCodes = extractStyleCodesFromRow(row)
   const bom = extractBomFromRow(row)
 
-  if (
-    !pairStyleCode ||
-    !eanCode ||
-    Number.isNaN(mrp) ||
-    Number.isNaN(pack) ||
-    !Number.isInteger(pack) ||
-    pack < 1 ||
-    styleCodes.length === 0
-  ) {
+  if (!pairStyleCode || (mrp !== null && (Number.isNaN(mrp) || mrp < 0))) {
     return null
   }
 
@@ -92,7 +84,6 @@ export const mapRowToPairImportItem = (
     pairStyleCode,
     eanCode,
     mrp,
-    pack,
     status,
     styleCodes,
     bom: bom.length > 0 ? bom : undefined,
@@ -120,42 +111,22 @@ export const mapRowToBomImportItem = (
 export const downloadPairsImportTemplate = () => {
   const templateRows = [
     {
-      pairStyleCode: 'PAIR001',
-      eanCode: 'EAN9999',
-      mrp: 500,
-      pack: 2,
-      status: 'active',
+      'Pair Style Code': '',
+      EAN: '',
+      MRP: '',
+      Status: 'active',
       'Style Code 1': '',
       'Style Code 2': '',
       'Style Code 3': '',
-      'BOM 1 Raw Material': '',
-      'BOM 1 Quantity': '',
-      'BOM 2 Raw Material': '',
-      'BOM 2 Quantity': '',
-    },
-  ]
-  const instructions = [
-    { Field: 'pairStyleCode', Description: 'Unique pair code (required). Upserts by this.' },
-    { Field: 'eanCode', Description: 'EAN code (required)' },
-    { Field: 'mrp', Description: 'MRP number (required)' },
-    { Field: 'pack', Description: 'Pack integer >= 1 (required)' },
-    { Field: 'status', Description: 'active or inactive (default: active)' },
-    {
-      Field: 'Style Code 1, 2, 3...',
-      Description: 'Style code ids or codes. At least one required. Duplicates allowed.',
-    },
-    {
-      Field: 'BOM 1 Raw Material, BOM 1 Quantity, BOM 2...',
-      Description: 'Optional BOM raw material ObjectIds and quantities.',
     },
   ]
   const ws = XLSX.utils.json_to_sheet(templateRows)
-  const wsInst = XLSX.utils.json_to_sheet(instructions)
   const wb = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(wb, ws, 'Style Code Pairs')
-  XLSX.utils.book_append_sheet(wb, wsInst, 'Instructions')
-  const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' })
-  saveAs(new Blob([wbout], { type: 'application/octet-stream' }), 'style-code-pairs-template.xlsx')
+  const blob = excelBlobWithDropdowns(wb, {
+    'Style Code Pairs': [{ header: 'Status', values: ['active', 'inactive'] }],
+  })
+  saveAs(blob, 'style-code-pairs-template.xlsx')
 }
 
 /**

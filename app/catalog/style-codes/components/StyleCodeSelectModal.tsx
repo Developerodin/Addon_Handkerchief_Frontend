@@ -2,7 +2,7 @@
 import React, { useEffect, useState } from 'react'
 import { styleCodeService, StyleCode } from '@/shared/services/styleCodeService'
 
-const formatMoney = (value?: number) => {
+const formatMoney = (value?: number | null) => {
   if (value === undefined || value === null) return '-'
   return value.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })
 }
@@ -114,7 +114,6 @@ export const StyleCodeSelectModal = ({ open, onClose, onSelect }: StyleCodeSelec
                       <th className="px-3 py-2.5 text-[11px] font-bold text-gray-600 uppercase border border-gray-200">EAN</th>
                       <th className="px-3 py-2.5 text-[11px] font-bold text-gray-600 uppercase border border-gray-200">MRP</th>
                       <th className="px-3 py-2.5 text-[11px] font-bold text-gray-600 uppercase border border-gray-200">Brand</th>
-                      <th className="px-3 py-2.5 text-[11px] font-bold text-gray-600 uppercase border border-gray-200">Pack</th>
                       <th className="px-3 py-2.5 text-[11px] font-bold text-gray-600 uppercase border border-gray-200">Status</th>
                       <th className="px-3 py-2.5 text-[11px] font-bold text-gray-600 uppercase border border-gray-200 text-right">Action</th>
                     </tr>
@@ -126,7 +125,6 @@ export const StyleCodeSelectModal = ({ open, onClose, onSelect }: StyleCodeSelec
                         <td className="px-3 py-2 text-[12px] text-gray-700 border border-gray-200">{row.eanCode}</td>
                         <td className="px-3 py-2 text-[12px] text-gray-700 border border-gray-200">{formatMoney(row.mrp)}</td>
                         <td className="px-3 py-2 text-[12px] text-gray-700 border border-gray-200">{row.brand || '-'}</td>
-                        <td className="px-3 py-2 text-[12px] text-gray-700 border border-gray-200">{row.pack || '-'}</td>
                         <td className="px-3 py-2 text-[11px] border border-gray-200">
                           <span className={`px-2 py-0.5 rounded ${row.status === 'active' ? 'bg-green-50 text-green-700' : 'bg-gray-100 text-gray-600'}`}>
                             {row.status}

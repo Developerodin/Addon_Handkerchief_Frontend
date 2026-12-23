@@ -8,12 +8,14 @@ import { API_BASE_URL } from '@/shared/data/utilities/api';
 import { styleCodeService, StyleCode } from '@/shared/services/styleCodeService';
 import { StyleCodeSelectModal } from '@/app/catalog/style-codes/components/StyleCodeSelectModal';
 import { StyleCodeDetailFields } from '@/app/catalog/items/components/StyleCodeDetailFields';
-import { mapStyleCodeToItemRow } from '@/shared/utils/styleCodeFields';
+import { assignNewestItemStyleSort, itemStyleSortNo, mapStyleCodeToItemRow, sortItemStyleCodeRows, toItemStyleCodeSorts } from '@/shared/utils/styleCodeFields';
 import { ProcessSequenceEditor } from '@/app/catalog/items/components/ProcessSequenceEditor';
 import { ProductBomTab } from '@/app/catalog/items/components/ProductBomTab';
 import { FabricBomItem, fabricBomRowIsSavable, toFabricBomPayload } from '@/app/catalog/items/components/ProductBomShared';
 import ProductImageUploadField from '@/app/catalog/items/components/ProductImageUploadField';
 import { MaterialCodeSelect } from '@/app/catalog/items/components/MaterialCodeSelect';
+import { getItemFormRequiredError } from '@/app/catalog/items/components/itemFormValidation';
+import { defaultProcessesForType, itemProcessRoute } from '@/app/catalog/items/components/itemProcessRoutes';
 import RequireCrudPermission from '@/shared/components/auth/RequireCrudPermission';
 import { useSelector } from 'react-redux';
 import { isDesignUser, isProductionUser, isFinalUser, isSharedItemAttribute, shouldShowAttribute, shouldShowAttributeForFinal } from '@/shared/utils/userUtils';
@@ -27,6 +29,7 @@ const normalizeProductionType = (value?: string): 'normal' | 'embroidery' | 'sti
 interface StyleCodeItem {
   styleCodeId?: string;
   styleCode: string;
+  sortNo?: number | null | '';
   eanCode: string;
   mrp: number;
   brand?: string;
@@ -49,6 +52,7 @@ interface Product {
   gst?: string;
   productionType?: string;
   styleCodes?: StyleCodeItem[];
+  styleCodeSorts?: Array<{ styleCode?: string; styleCodeId?: string; sortNo?: number | null }>;
   styleCode?: string; // Keep for backward compatibility
   eanCode?: string; // Keep for backward compatibility
   description: string;
@@ -175,7 +179,7 @@ const EditProductPage = () => {
           axios.get(API_ENDPOINTS.categories),
           axios.get(API_ENDPOINTS.attributes),
           axios.get(API_ENDPOINTS.processes),
-          styleCodeService.list({ limit: 500, sortBy: 'styleCode:asc' })
+          styleCodeService.list({ limit: 5000, sortBy: 'styleCode:asc' })
         ]);
 
         // Normalize categories
@@ -248,6 +252,7 @@ const EditProductPage = () => {
           type StyleOption = {
             styleCodeId: string;
             styleCode: string;
+            sortNo?: number | null;
             eanCode: string;
             mrp: number;
             brand?: string;
@@ -291,22 +296,24 @@ const EditProductPage = () => {
           const mergedOptions = Array.from(optionsById.values());
           setStyleCodeOptions(mergedOptions);
 
-          product.styleCodes = product.styleCodes.map((sc: any) => {
+          product.styleCodes = sortItemStyleCodeRows(product.styleCodes.map((sc: any, index: number) => {
             const id = typeof sc === 'string' ? sc : (sc?.styleCodeId ?? sc?._id ?? sc?.id ?? '');
             const sid = String(id || '').trim();
             const match = sid ? optionsById.get(sid) : undefined;
+            const storedSort = sid ? itemStyleSortNo(product.styleCodeSorts, sid) : null;
             const source = match
-              ? { ...match, styleCodeId: sid }
+              ? { ...match, styleCodeId: sid, sortNo: storedSort ?? index + 1 }
               : {
                   styleCodeId: sid,
                   styleCode: typeof sc === 'object' ? sc.styleCode : '',
+                  sortNo: storedSort ?? (sid ? index + 1 : null),
                   eanCode: typeof sc === 'object' ? sc.eanCode : '',
                   mrp: typeof sc === 'object' && sc.mrp != null ? sc.mrp : 0,
                   brand: typeof sc === 'object' ? sc.brand : '',
                   pack: typeof sc === 'object' ? sc.pack : '',
                 };
             return mapStyleCodeToItemRow(source, brandOptions, packOptions);
-          });
+          }));
         } else if (product.styleCode || product.eanCode) {
           product.styleCodes = [{
             styleCodeId: '',
@@ -393,6 +400,10 @@ const EditProductPage = () => {
               processId: getProcessId(proc)
             }))
           : [];
+        if (!product.processes.some((proc: any) => proc.processId)) {
+          const defaults = defaultProcessesForType(processesResponse.data.results || [], product.productionType);
+          if (defaults.length) product.processes = defaults;
+        }
 
         console.log('Normalized processes:', product.processes);
         
@@ -462,6 +473,14 @@ const EditProductPage = () => {
       setFormData(prev => ({
         ...prev,
         category: { id: value, name: categories.find(c => c.id === value)?.name || '' }
+      }));
+    } else if (name === 'productionType') {
+      const nextType = itemProcessRoute(value);
+      const defaults = defaultProcessesForType(processes, nextType);
+      setFormData(prev => ({
+        ...prev,
+        productionType: nextType,
+        processes: defaults.length ? defaults : prev.processes,
       }));
     } else {
       setFormData(prev => ({ ...prev, [name]: value }));
@@ -539,9 +558,31 @@ const EditProductPage = () => {
     const { brandOptions, packOptions } = getBrandPackOptions();
     setFormData((prev) => {
       const newStyleCodes = [...(prev.styleCodes || [{ styleCodeId: '', styleCode: '', eanCode: '', mrp: 0, brand: '', pack: '' }])];
-      newStyleCodes[index] = mapStyleCodeToItemRow(option, brandOptions, packOptions);
+      const previousSort = newStyleCodes[index]?.styleCodeId ? newStyleCodes[index]?.sortNo : null;
+      newStyleCodes[index] = { ...mapStyleCodeToItemRow(option, brandOptions, packOptions), sortNo: previousSort ?? null };
+      return {
+        ...prev,
+        styleCodes: previousSort ? sortItemStyleCodeRows(newStyleCodes) : assignNewestItemStyleSort(newStyleCodes, index),
+      };
+    });
+  };
+
+  /**
+   * Update this item's sort number for one style-code entry.
+   * @param index - Style-code entry index
+   * @param value - Sort number
+   */
+  const handleStyleSortChange = (index: number, value: number | '') => {
+    setFormData((prev) => {
+      const newStyleCodes = [...(prev.styleCodes || [])];
+      newStyleCodes[index] = { ...newStyleCodes[index], sortNo: value };
       return { ...prev, styleCodes: newStyleCodes };
     });
+  };
+
+  /** Reorder this item's style codes after a sort number is entered. */
+  const handleStyleSortBlur = () => {
+    setFormData((prev) => ({ ...prev, styleCodes: sortItemStyleCodeRows(prev.styleCodes || []) }));
   };
 
   const handleStyleCodeInput = (index: number, value: string) => {
@@ -596,24 +637,28 @@ const EditProductPage = () => {
     const { brandOptions, packOptions } = getBrandPackOptions();
     setFormData((prev) => {
       const newStyleCodes = [...(prev.styleCodes || [{ styleCodeId: '', styleCode: '', eanCode: '', mrp: 0, brand: '', pack: '' }])];
-      newStyleCodes[styleCodeModalIndex] = mapStyleCodeToItemRow(source, brandOptions, packOptions);
-      return { ...prev, styleCodes: newStyleCodes };
+      const previousSort = newStyleCodes[styleCodeModalIndex]?.styleCodeId ? newStyleCodes[styleCodeModalIndex]?.sortNo : null;
+      newStyleCodes[styleCodeModalIndex] = { ...mapStyleCodeToItemRow(source, brandOptions, packOptions), sortNo: previousSort ?? null };
+      return {
+        ...prev,
+        styleCodes: previousSort
+          ? sortItemStyleCodeRows(newStyleCodes)
+          : assignNewestItemStyleSort(newStyleCodes, styleCodeModalIndex),
+      };
     });
     setStyleCodeModalOpen(false);
     setStyleCodeModalIndex(null);
   };
 
-  const applyProcessTemplate = (mode: 'normal' | 'embroidery') => {
-    const sorted = [...processes].sort((a: any, b: any) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0));
-    const filtered = sorted.filter((p: any) => {
-      const isEmbroidery = (p.name || '').toLowerCase().includes('embroidery');
-      return mode === 'embroidery' ? true : !isEmbroidery;
-    });
+  /**
+   * Applies the default process route for a production type.
+   * @param mode - Production type
+   */
+  const applyProcessTemplate = (mode: 'normal' | 'embroidery' | 'sticker') => {
+    const defaults = defaultProcessesForType(processes, mode);
     setFormData(prev => ({
       ...prev,
-      processes: filtered.length > 0
-        ? filtered.map((p: any) => ({ processId: p.id }))
-        : [{ processId: '' }],
+      processes: defaults.length > 0 ? defaults : [{ processId: '' }],
     }));
   };
 
@@ -625,25 +670,16 @@ const EditProductPage = () => {
     console.log('Form Data:', formData);
     console.log('User Type - isDesign:', isDesign, 'isProduction:', isProduction, 'isFinal:', isFinal);
 
-    // Validate required fields based on user type
-    if (isProduction) {
-      if (!formData.factoryCode || formData.factoryCode.trim() === '') {
-        alert('Please fill in all required fields');
-        return;
-      }
-    } else if (isFinal) {
-      // Final user: no required-field validation on frontend
-    } else if (isDesign) {
-      if (!formData.name || formData.name.trim() === '' || !formData.category) {
-        alert('Please fill in all required fields');
-        return;
-      }
-    } else {
-      if (!formData.name || formData.name.trim() === '' || !formData.category ||
-          (!formData.factoryCode || formData.factoryCode.trim() === '')) {
-        alert('Please fill in all required fields.');
-        return;
-      }
+    // Material Code is required. Product Name and Factory Code are optional.
+    const requiredError = getItemFormRequiredError({
+      isProduction,
+      isFinal,
+      materialCode: formData.materialCode,
+      category: formData.category,
+    });
+    if (requiredError) {
+      alert(requiredError);
+      return;
     }
 
     // Needles attribute is required when it is shown on the form
@@ -671,47 +707,50 @@ const EditProductPage = () => {
       const productData: any = {};
     productData.productionType = normalizeProductionType(formData.productionType);
     productData.piecesPerCut = formData.piecesPerCut === 4 ? 4 : 3;
-    productData.vendorName = (formData.vendorName || '').trim();
     productData.materialCode = (formData.materialCode || '').trim();
 
       // Style codes: send only IDs (entries with valid styleCodeId)
-      const styleCodeIds = (formData.styleCodes || [])
+      const orderedStyleCodes = sortItemStyleCodeRows(formData.styleCodes || []);
+      const styleCodeIds = orderedStyleCodes
         .filter(sc => sc.styleCodeId && String(sc.styleCodeId).trim())
         .map(sc => sc.styleCodeId);
+      const styleCodeSorts = toItemStyleCodeSorts(orderedStyleCodes);
 
       console.log('=== STYLE CODES (IDs only) ===');
       console.log('Original styleCodes:', formData.styleCodes);
       console.log('styleCodeIds:', styleCodeIds);
 
       if (isProduction) {
-        // Production user: Only Factory Code
-        productData.factoryCode = formData.factoryCode.trim();
+        // Production user: Factory Code is optional
+        productData.factoryCode = (formData.factoryCode || '').trim();
       } else if (isFinal) {
-        // Final user: Style Codes (IDs only) and Description
+        // Final user: Factory Code, Style Codes (IDs only) and Description
+        productData.factoryCode = (formData.factoryCode || '').trim();
         productData.styleCodes = styleCodeIds;
+        productData.styleCodeSorts = styleCodeSorts;
         productData.description = formData.description.trim();
       } else if (isDesign) {
-        productData.name = formData.name.trim();
+        productData.name = (formData.name || '').trim();
         productData.softwareCode = formData.softwareCode?.trim() ?? '';
         productData.internalCode = formData.internalCode?.trim() ?? '';
-        productData.articleName = formData.articleName?.trim() ?? '';
         productData.knittingCode = formData.knittingCode?.trim() ?? '';
         productData.vendorCode = formData.vendorCode?.trim() ?? '';
         productData.hsnCode = formData.hsnCode?.trim() ?? '';
         productData.gst = formData.gst?.trim() ?? '';
         productData.category = formData.category?.id || '';
+        productData.factoryCode = (formData.factoryCode || '').trim();
       } else {
-        productData.name = formData.name.trim();
+        productData.name = (formData.name || '').trim();
         productData.softwareCode = formData.softwareCode?.trim() ?? '';
         productData.internalCode = formData.internalCode?.trim() ?? '';
-        productData.articleName = formData.articleName?.trim() ?? '';
         productData.knittingCode = (formData.knittingCode || '').trim();
         productData.vendorCode = formData.vendorCode?.trim() ?? '';
         productData.hsnCode = formData.hsnCode?.trim() ?? '';
         productData.gst = formData.gst?.trim() ?? '';
         productData.category = formData.category?.id || '';
-        productData.factoryCode = formData.factoryCode.trim();
+        productData.factoryCode = (formData.factoryCode || '').trim();
         productData.styleCodes = styleCodeIds;
+        productData.styleCodeSorts = styleCodeSorts;
         productData.description = formData.description.trim();
       }
 
@@ -861,14 +900,14 @@ const EditProductPage = () => {
                           </select>
                         </div>
                         <div>
-                          <label className="form-label required">Factory Code</label>
+                          <label className="form-label">Factory Code</label>
                           <input
                             type="text"
                             name="factoryCode"
                             className="form-control"
+                            aria-label="Factory Code"
                             value={formData.factoryCode}
                             onChange={handleInputChange}
-                            required
                           />
                         </div>
                         <MaterialCodeSelect
@@ -896,14 +935,14 @@ const EditProductPage = () => {
                           </select>
                         </div>
                         <div>
-                          <label className="form-label required">Factory Code</label>
+                          <label className="form-label">Factory Code</label>
                           <input
                             type="text"
                             name="factoryCode"
                             className="form-control"
+                            aria-label="Factory Code"
                             value={formData.factoryCode}
                             onChange={handleInputChange}
-                            required
                           />
                         </div>
                         <MaterialCodeSelect
@@ -940,6 +979,9 @@ const EditProductPage = () => {
                                 </div>
                                 <StyleCodeDetailFields
                                   styleCode={styleCodeItem.styleCode}
+                                  sortNo={styleCodeItem.sortNo}
+                                  onSortNoChange={(value) => handleStyleSortChange(index, value)}
+                                  onSortNoBlur={handleStyleSortBlur}
                                   eanCode={styleCodeItem.eanCode}
                                   mrp={styleCodeItem.mrp}
                                   brand={styleCodeItem.brand}
@@ -969,14 +1011,14 @@ const EditProductPage = () => {
                         {!isDesign && (
                           <>
                             <div>
-                              <label className="form-label required">Name</label>
+                              <label className="form-label">Name</label>
                               <input
                                 type="text"
                                 name="name"
                                 className="form-control"
+                                aria-label="Product Name"
                                 value={formData.name}
                                 onChange={handleInputChange}
-                                required
                               />
                             </div>
                             <div>
@@ -1001,16 +1043,6 @@ const EditProductPage = () => {
                               disabled={isLoading}
                               onChange={(value) => handleInputChange({ target: { name: 'materialCode', value } } as React.ChangeEvent<HTMLSelectElement>)}
                             />
-                            <div>
-                              <label className="form-label">Article Name</label>
-                              <input
-                                type="text"
-                                name="articleName"
-                                className="form-control"
-                                value={formData.articleName || ''}
-                                onChange={handleInputChange}
-                              />
-                            </div>
                             <div className="grid grid-cols-2 gap-4">
                               <div>
                                 <label className="form-label">HSN Code</label>
@@ -1046,18 +1078,6 @@ const EditProductPage = () => {
                               />
                             </div>
                             <div>
-                              <label className="form-label" htmlFor="vendorName">Vendor Name</label>
-                              <input
-                                id="vendorName"
-                                type="text"
-                                name="vendorName"
-                                className="form-control"
-                                aria-label="Vendor name"
-                                value={formData.vendorName || ''}
-                                onChange={handleInputChange}
-                              />
-                            </div>
-                            <div>
                               <label className="form-label" htmlFor="piecesPerCut">Pieces per cut</label>
                               <select
                                 id="piecesPerCut"
@@ -1086,14 +1106,14 @@ const EditProductPage = () => {
                               </select>
                             </div>
                             <div>
-                              <label className="form-label required">Factory Code</label>
+                              <label className="form-label">Factory Code</label>
                               <input
                                 type="text"
                                 name="factoryCode"
                                 className="form-control"
+                                aria-label="Factory Code"
                                 value={formData.factoryCode}
                                 onChange={handleInputChange}
-                                required
                               />
                             </div>
                             <div className="md:col-span-2">
@@ -1123,11 +1143,14 @@ const EditProductPage = () => {
                                       )}
                                     </div>
                                     <StyleCodeDetailFields
-                                      styleCode={styleCodeItem.styleCode}
-                                      eanCode={styleCodeItem.eanCode}
-                                      mrp={styleCodeItem.mrp}
-                                      brand={styleCodeItem.brand}
-                                      pack={styleCodeItem.pack}
+                                    styleCode={styleCodeItem.styleCode}
+                                    sortNo={styleCodeItem.sortNo}
+                                    onSortNoChange={(value) => handleStyleSortChange(index, value)}
+                                    onSortNoBlur={handleStyleSortBlur}
+                                    eanCode={styleCodeItem.eanCode}
+                                    mrp={styleCodeItem.mrp}
+                                    brand={styleCodeItem.brand}
+                                    pack={styleCodeItem.pack}
                                       onBrowseStyleCode={() => {
                                         setStyleCodeModalIndex(index);
                                         setStyleCodeModalOpen(true);
@@ -1160,14 +1183,14 @@ const EditProductPage = () => {
                         {isDesign && (
                           <>
                             <div>
-                              <label className="form-label required">Name</label>
+                              <label className="form-label">Name</label>
                               <input
                                 type="text"
                                 name="name"
                                 className="form-control"
+                                aria-label="Product Name"
                                 value={formData.name}
                                 onChange={handleInputChange}
-                                required
                               />
                             </div>
                             <div>
@@ -1192,16 +1215,6 @@ const EditProductPage = () => {
                               disabled={isLoading}
                               onChange={(value) => handleInputChange({ target: { name: 'materialCode', value } } as React.ChangeEvent<HTMLSelectElement>)}
                             />
-                            <div>
-                              <label className="form-label">Article Name</label>
-                              <input
-                                type="text"
-                                name="articleName"
-                                className="form-control"
-                                value={formData.articleName || ''}
-                                onChange={handleInputChange}
-                              />
-                            </div>
                             <div className="grid grid-cols-2 gap-4">
                               <div>
                                 <label className="form-label">HSN Code</label>
@@ -1237,18 +1250,6 @@ const EditProductPage = () => {
                               />
                             </div>
                             <div>
-                              <label className="form-label" htmlFor="vendorName">Vendor Name</label>
-                              <input
-                                id="vendorName"
-                                type="text"
-                                name="vendorName"
-                                className="form-control"
-                                aria-label="Vendor name"
-                                value={formData.vendorName || ''}
-                                onChange={handleInputChange}
-                              />
-                            </div>
-                            <div>
                               <label className="form-label" htmlFor="piecesPerCut">Pieces per cut</label>
                               <select
                                 id="piecesPerCut"
@@ -1277,14 +1278,14 @@ const EditProductPage = () => {
                               </select>
                             </div>
                             <div>
-                              <label className="form-label required">Factory Code</label>
+                              <label className="form-label">Factory Code</label>
                               <input
                                 type="text"
                                 name="factoryCode"
                                 className="form-control"
+                                aria-label="Factory Code"
                                 value={formData.factoryCode}
                                 onChange={handleInputChange}
-                                required
                               />
                             </div>
                             <div className="md:col-span-2">
@@ -1407,6 +1408,9 @@ const EditProductPage = () => {
                       </button>
                       <button type="button" className="ti-btn ti-btn-outline-primary" onClick={() => applyProcessTemplate('embroidery')} disabled={isLoading}>
                         Apply Embroidery template
+                      </button>
+                      <button type="button" className="ti-btn ti-btn-outline-primary" onClick={() => applyProcessTemplate('sticker')} disabled={isLoading}>
+                        Apply Sticker template
                       </button>
                     </div>
                     <ProcessSequenceEditor

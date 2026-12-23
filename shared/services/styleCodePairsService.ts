@@ -10,9 +10,9 @@ export interface StyleCodePair {
   id: string
   _id?: string
   pairStyleCode: string
-  eanCode: string
-  mrp: number
-  pack?: number
+  eanCode?: string
+  mrp?: number | null
+  pack?: number | null
   status: 'active' | 'inactive'
   styleCodes?: Array<{ id: string; styleCode?: string; eanCode?: string } | string>
   bom?: Array<{
@@ -25,11 +25,11 @@ export interface StyleCodePair {
 
 export interface StyleCodePairCreatePayload {
   pairStyleCode: string
-  eanCode: string
-  mrp: number
-  pack: number
+  eanCode?: string
+  mrp?: number | null
+  pack?: number | null
   status?: 'active' | 'inactive'
-  styleCodes: string[]
+  styleCodes?: string[]
   bom?: StyleCodePairsBomItem[]
 }
 

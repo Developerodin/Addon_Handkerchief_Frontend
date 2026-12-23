@@ -9,6 +9,15 @@ import { useCatalogCrud } from '@/shared/hooks/useCatalogCrud';
 import CatalogListShell from '@/shared/components/catalog/CatalogListShell';
 import { buildCatalogTableColumns, catalogHelpBlock } from '@/shared/components/catalog/catalogListHelpers';
 import { UiButton, UiTableColumn } from '@/shared/components/ui';
+import {
+  duplicateStyleCodesInFile,
+  excelErrorMessage,
+  importSummaryMessage,
+  loadBrandPackOptions,
+  parseStyleCodeExcelRows,
+  styleCodeWorkbookBlob,
+  toStyleCodeExcelRow,
+} from './components/styleCodeExcel';
 
 type Status = 'active' | 'inactive' | '';
 
@@ -17,7 +26,7 @@ interface Filters {
   status: Status;
 }
 
-const formatMoney = (value?: number) => {
+const formatMoney = (value?: number | null) => {
   if (value === undefined || value === null) return '-';
   return value.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 };
@@ -56,12 +65,9 @@ const dataColumns: UiTableColumn<StyleCode>[] = [
     label: 'Style Code',
     render: (row) => <span className="font-bold text-gray-900">{row.styleCode}</span>,
   },
-  { key: 'eanCode', label: 'EAN', render: (row) => row.eanCode },
+  { key: 'eanCode', label: 'EAN', render: (row) => row.eanCode || '-' },
   { key: 'mrp', label: 'MRP', render: (row) => formatMoney(row.mrp) },
   { key: 'brand', label: 'Brand', render: (row) => row.brand || '-' },
-  { key: 'pack', label: 'Pack', render: (row) => row.pack || '-' },
-  { key: 'bundleQty', label: 'Bundle', render: (row) => row.bundleQty ?? 60 },
-  { key: 'cartonQty', label: 'Carton', render: (row) => row.cartonQty ?? 120 },
 ];
 
 export default function StyleCodesPage() {
@@ -94,7 +100,6 @@ export default function StyleCodesPage() {
         styleCode: filters.search || undefined,
         eanCode: filters.search || undefined,
         brand: filters.search || undefined,
-        pack: filters.search || undefined,
         status: filters.status || undefined,
         sortBy: 'styleCode:asc',
         limit,
@@ -138,36 +143,25 @@ export default function StyleCodesPage() {
     setFilters((prev) => ({ ...prev, status: value }));
   };
 
-  const handleDownloadTemplate = () => {
-    const templateRows = [
-      {
-        styleCode: 'SC-001',
-        eanCode: 'EAN123',
-        mrp: 199,
-        brand: 'Brand A',
-        pack: '2-pack',
-        'Bundle Qty': 60,
-        'Carton Qty': 120,
-        status: 'active',
-      },
-      {
-        styleCode: 'SC-002',
-        eanCode: 'EAN456',
-        mrp: 249,
-        brand: 'Brand B',
-        pack: '3-pack',
-        'Bundle Qty': 60,
-        'Carton Qty': 120,
-        status: 'inactive',
-      },
-    ];
-    const ws = XLSX.utils.json_to_sheet(templateRows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Style Codes');
-    const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-    const blob = new Blob([wbout], { type: 'application/octet-stream' });
-    saveAs(blob, 'style-codes-template.xlsx');
-    toast.success('Template downloaded');
+  /**
+   * Download a simple style-code template. The style code itself is the key.
+   */
+  const handleDownloadTemplate = async () => {
+    try {
+      const options = await loadBrandPackOptions();
+      const blob = styleCodeWorkbookBlob(
+        [
+          toStyleCodeExcelRow({ styleCode: '', status: 'active' }),
+          toStyleCodeExcelRow({ styleCode: '', status: 'active' }),
+        ],
+        options
+      );
+      saveAs(blob, 'style-codes-template.xlsx');
+      toast.success('Template downloaded');
+    } catch (error) {
+      console.error('Template download failed', error);
+      toast.error(excelErrorMessage(error, 'Template download failed'));
+    }
   };
 
   const handleExport = async () => {
@@ -195,57 +189,16 @@ export default function StyleCodesPage() {
         return;
       }
 
-      const exportRows = allRows.map((row) => ({
-        id: row.id,
-        styleCode: row.styleCode,
-        eanCode: row.eanCode,
-        mrp: row.mrp ?? 0,
-        brand: row.brand ?? '',
-        pack: row.pack ?? '',
-        'Bundle Qty': row.bundleQty ?? 60,
-        'Carton Qty': row.cartonQty ?? 120,
-        status: row.status ?? 'active',
-      }));
-      const ws = XLSX.utils.json_to_sheet(exportRows);
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'Style Codes');
-      const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-      const blob = new Blob([wbout], { type: 'application/octet-stream' });
+      const options = await loadBrandPackOptions();
+      const blob = styleCodeWorkbookBlob(allRows.map((row) => toStyleCodeExcelRow(row)), options);
       const filename = `style-codes-export-${new Date().toISOString().slice(0, 10)}.xlsx`;
       saveAs(blob, filename);
       toast.success(`Exported all ${allRows.length} style code(s)`);
     } catch (error) {
       console.error('Export failed', error);
-      toast.error('Export failed');
+      toast.error(excelErrorMessage(error, 'Export failed'));
     }
   };
-
-  const parseStatus = (value: unknown): 'active' | 'inactive' => {
-    const v = String(value || '').toLowerCase();
-    return v === 'inactive' ? 'inactive' : 'active';
-  };
-
-  const parseStyleCodesFromRows = (rowsJson: Record<string, unknown>[]) =>
-    rowsJson
-      .map((row) => {
-        const bundleRaw = row.bundleQty ?? row['Bundle Qty'] ?? row.BundleQty;
-        const cartonRaw = row.cartonQty ?? row['Carton Qty'] ?? row.CartonQty;
-        const bundleQty =
-          bundleRaw === '' || bundleRaw === undefined || bundleRaw === null ? 60 : Number(bundleRaw);
-        const cartonQty =
-          cartonRaw === '' || cartonRaw === undefined || cartonRaw === null ? 120 : Number(cartonRaw);
-        return {
-          styleCode: String(row.styleCode || row.StyleCode || row['Style Code'] || '').trim(),
-          eanCode: String(row.eanCode || row.EAN || row['eanCode'] || '').trim(),
-          mrp: Number(row.mrp ?? row.MRP ?? 0),
-          brand: String(row.brand || row.Brand || '').trim() || undefined,
-          pack: String(row.pack || row.Pack || '').trim() || undefined,
-          bundleQty: !Number.isNaN(bundleQty) && bundleQty >= 1 ? bundleQty : 60,
-          cartonQty: !Number.isNaN(cartonQty) && cartonQty >= 1 ? cartonQty : 120,
-          status: parseStatus(row.status || row.Status),
-        };
-      })
-      .filter((r) => r.styleCode && r.eanCode && !Number.isNaN(r.mrp));
 
   const readExcelFirstSheetRows = async (file: File): Promise<Record<string, unknown>[]> => {
     const data = await file.arrayBuffer();
@@ -349,10 +302,22 @@ export default function StyleCodesPage() {
         toast.error('No rows found in file');
         return;
       }
-      const styleCodes = parseStyleCodesFromRows(rowsJson);
+      const styleCodes = parseStyleCodeExcelRows(rowsJson);
 
       if (styleCodes.length === 0) {
         toast.error('No valid style codes in file');
+        return;
+      }
+
+      const duplicates = duplicateStyleCodesInFile(styleCodes);
+      if (duplicates.length) {
+        toast.error(`Style code "${duplicates[0]}" is repeated in this file`);
+        return;
+      }
+
+      const invalidMrp = styleCodes.find((row) => row.mrp !== null && (Number.isNaN(row.mrp) || row.mrp < 0));
+      if (invalidMrp) {
+        toast.error(`MRP for "${invalidMrp.styleCode}" must be 0 or more`);
         return;
       }
 
@@ -361,11 +326,13 @@ export default function StyleCodesPage() {
         batchSize: Math.min(styleCodes.length, 500),
       });
 
-      toast.success(`Imported: ${summary.created} new, ${summary.updated} updated. Failed: ${summary.failed}`);
+      const message = importSummaryMessage(summary);
+      if (summary.failed && !summary.created) toast.error(message);
+      else toast.success(message);
       await fetchStyleCodes();
     } catch (error) {
       console.error('Import failed', error);
-      toast.error('Import failed');
+      toast.error(excelErrorMessage(error, 'Import failed'));
     } finally {
       setIsImporting(false);
     }
@@ -399,6 +366,7 @@ export default function StyleCodesPage() {
         <option value="active">Active</option>
         <option value="inactive">Inactive</option>
       </select>
+      {/* Packaging materials are hidden for now.
       <UiButton variant="secondary" icon="ri-file-list-3-line" onClick={handleDownloadBomTemplate}>
         BOM Template
       </UiButton>
@@ -422,6 +390,7 @@ export default function StyleCodesPage() {
           />
         </>
       ) : null}
+      */}
       <UiButton variant="secondary" href="/catalog/style-code-combos" icon="ri-stack-line">
         Combos
       </UiButton>
@@ -444,11 +413,11 @@ export default function StyleCodesPage() {
         }}
         helpContent={catalogHelpBlock(
           'Style Codes',
-          'Manage sellable style codes with EAN, MRP, brand, pack, and bundle/carton quantities.',
+          'Manage sellable style codes with EAN, MRP, and brand.',
           [
-            'Search by style code, EAN, brand, or pack',
+            'Search by style code, EAN, or brand',
             'Filter by active/inactive status',
-            'Import style codes or BOM assignments from Excel',
+            'Import style codes from Excel',
             'Export all style codes or download templates',
           ]
         )}

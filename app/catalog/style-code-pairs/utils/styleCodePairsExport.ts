@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx'
 import { saveAs } from 'file-saver'
 import type { StyleCodePair } from '@/shared/services/styleCodePairsService'
+import { excelBlobWithDropdowns } from '../../items/components/itemExcelDropdowns'
 
 /**
  * Resolve Mongo id from a style code pair row.
@@ -43,27 +44,19 @@ export const buildStyleCodePairsExportRows = (
     (max, pair) => Math.max(max, pair.styleCodes?.length ?? 0),
     0
   )
-  const maxBomItems = pairs.reduce((max, pair) => Math.max(max, pair.bom?.length ?? 0), 0)
+  const styleColumns = Math.max(maxStyleCodes, 3)
 
   return pairs.map((pair) => {
     const row: Record<string, string | number> = {
-      styleCodePairsId: getPairId(pair),
-      pairStyleCode: pair.pairStyleCode,
-      eanCode: pair.eanCode,
-      mrp: pair.mrp ?? 0,
-      pack: pair.pack ?? '',
-      status: pair.status ?? 'active',
+      'Pair Style Code': pair.pairStyleCode,
+      EAN: pair.eanCode || '',
+      MRP: pair.mrp ?? '',
+      Status: pair.status ?? 'active',
     }
 
-    for (let i = 0; i < maxStyleCodes; i += 1) {
+    for (let i = 0; i < styleColumns; i += 1) {
       const entry = pair.styleCodes?.[i]
       row[`Style Code ${i + 1}`] = entry ? getStyleCodeValue(entry) : ''
-    }
-
-    for (let i = 0; i < maxBomItems; i += 1) {
-      const entry = pair.bom?.[i]
-      row[`BOM ${i + 1} Raw Material`] = entry ? getRawMaterialId(entry) : ''
-      row[`BOM ${i + 1} Quantity`] = entry?.quantity ?? ''
     }
 
     return row
@@ -107,17 +100,11 @@ export const downloadStyleCodePairsWorkbook = (
   filenamePrefix = 'style-code-pairs-export'
 ) => {
   const pairRows = buildStyleCodePairsExportRows(pairs)
-  const bomRows = buildStyleCodePairsBomExportRows(pairs)
-
   const wb = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(pairRows), 'Style Code Pairs')
-
-  if (bomRows.length > 0) {
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(bomRows), 'BOM')
-  }
-
-  const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' })
-  const blob = new Blob([wbout], { type: 'application/octet-stream' })
+  const blob = excelBlobWithDropdowns(wb, {
+    'Style Code Pairs': [{ header: 'Status', values: ['active', 'inactive'] }],
+  })
   const dateStamp = new Date().toISOString().slice(0, 10)
   saveAs(blob, `${filenamePrefix}-${dateStamp}.xlsx`)
 }

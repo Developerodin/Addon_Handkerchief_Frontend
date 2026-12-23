@@ -9,8 +9,8 @@ export interface StyleCodeBomItem {
 export interface StyleCode {
   id: string
   styleCode: string
-  eanCode: string
-  mrp: number
+  eanCode?: string
+  mrp?: number | null
   brand?: string
   pack?: string
   bundleQty?: number
@@ -46,8 +46,8 @@ export interface PaginatedStyleCodes {
 export interface BulkImportPayload {
   styleCodes: Array<{
     styleCode: string
-    eanCode: string
-    mrp: number
+    eanCode?: string
+    mrp?: number | null
     brand?: string
     pack?: string
     bundleQty?: number

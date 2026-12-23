@@ -1,5 +1,5 @@
 /**
- * Free-text Material Code on the item General section.
+ * Required free-text Material Code on the item General section.
  * @param value - Current material code
  * @param disabled - Disables the input while the form is busy
  * @param onChange - Called with the typed string
@@ -18,12 +18,14 @@ export function MaterialCodeSelect({
 }) {
   return (
     <div>
-      <label className="form-label" htmlFor={inputId}>Material Code</label>
+      <label className="form-label required" htmlFor={inputId}>Material Code</label>
       <input
         id={inputId}
         type="text"
         className="form-control"
         aria-label="Material Code"
+        aria-required="true"
+        required
         value={value}
         onChange={(event) => onChange(event.target.value)}
         disabled={disabled}

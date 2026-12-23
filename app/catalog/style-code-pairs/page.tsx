@@ -12,6 +12,11 @@ import { buildCatalogTableColumns, catalogHelpBlock } from '@/shared/components/
 import { UiButton, UiTableColumn } from '@/shared/components/ui'
 import { downloadStyleCodePairsWorkbook, getPairId } from './utils/styleCodePairsExport'
 import {
+  duplicateStyleCodesInFile,
+  excelErrorMessage,
+  importSummaryMessage,
+} from '../style-codes/components/styleCodeExcel'
+import {
   downloadBomImportTemplate,
   downloadPairsImportTemplate,
   mapRowToBomImportItem,
@@ -25,7 +30,7 @@ type Status = 'active' | 'inactive' | ''
  * Format MRP for list display.
  * @param value - Numeric MRP
  */
-const formatMoney = (value?: number) => {
+const formatMoney = (value?: number | null) => {
   if (value === undefined || value === null) return '-'
   return value.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })
 }
@@ -50,9 +55,8 @@ const dataColumns: UiTableColumn<StyleCodePair>[] = [
     label: 'Pair Style Code',
     render: (row) => <span className="font-bold text-gray-900">{row.pairStyleCode}</span>,
   },
-  { key: 'eanCode', label: 'EAN', render: (row) => row.eanCode },
+  { key: 'eanCode', label: 'EAN', render: (row) => row.eanCode || '-' },
   { key: 'mrp', label: 'MRP', render: (row) => formatMoney(row.mrp) },
-  { key: 'pack', label: 'Pack', render: (row) => row.pack ?? '-' },
   {
     key: 'styleCodes',
     label: 'Style Codes',
@@ -198,7 +202,13 @@ export default function StyleCodePairsPage() {
         .filter((x): x is NonNullable<typeof x> => x !== null)
 
       if (items.length === 0) {
-        toast.error('No valid rows. Need pairStyleCode, eanCode, mrp, pack, styleCodes.')
+        toast.error('No valid rows. Need pairStyleCode.')
+        return
+      }
+
+      const duplicates = duplicateStyleCodesInFile(items.map((item) => ({ styleCode: item.pairStyleCode })))
+      if (duplicates.length) {
+        toast.error(`Pair style code "${duplicates[0]}" is repeated in this file`)
         return
       }
 
@@ -206,13 +216,13 @@ export default function StyleCodePairsPage() {
         items,
         batchSize: Math.min(items.length, 50),
       })
-      toast.success(
-        `Imported: ${summary.created} created, ${summary.updated} updated. Failed: ${summary.failed}`
-      )
+      const message = importSummaryMessage(summary)
+      if (summary.failed && !summary.created) toast.error(message)
+      else toast.success(message)
       await fetchPairs()
     } catch (error) {
       console.error('Import failed', error)
-      toast.error('Import failed')
+      toast.error(excelErrorMessage(error, 'Import failed'))
     } finally {
       setIsImporting(false)
     }
@@ -289,6 +299,7 @@ export default function StyleCodePairsPage() {
         <option value="active">Active</option>
         <option value="inactive">Inactive</option>
       </select>
+      {/* Packaging materials are hidden for now.
       {canImport ? (
         <>
           <UiButton
@@ -317,6 +328,7 @@ export default function StyleCodePairsPage() {
         onChange={handleBomImport}
         aria-label="Import BOM Excel"
       />
+      */}
     </>
   )
 
@@ -336,11 +348,11 @@ export default function StyleCodePairsPage() {
         }}
         helpContent={catalogHelpBlock(
           'Style Code Pairs',
-          'Group style codes into sellable pairs with shared EAN, MRP, pack, and optional BOM.',
+          'Group style codes into sellable pairs with shared EAN and MRP.',
           [
             'Search pairs by pair style code or EAN',
             'Filter by active/inactive status',
-            'Import or export pairs and BOM via Excel',
+            'Import or export pairs via Excel',
             'Duplicate style codes are allowed in a pair',
           ]
         )}

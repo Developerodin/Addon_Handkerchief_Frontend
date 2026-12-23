@@ -328,7 +328,7 @@ function PackDrawer({
             Rack <span className="font-mono font-bold">{bundle?.rackCode || '—'}</span>. {left} left.
             {bundle?.packingSize
               ? ` Pack ${bundle.packingSize} pcs per bundle, or ${left} for the last pack.`
-              : ` No packing bundle qty on the style — pack all ${left} pcs in one bundle, or set Packing Bundle Qty on the style code.`}
+              : ` Pack all ${left} pcs in one bundle.`}
           </p>
           <label className="text-[11px] font-bold text-[#495057]" htmlFor="pkCount">Piece count</label>
           <input id="pkCount" aria-label="Piece count" className={fieldClass} inputMode="numeric" value={count} onChange={(event) => setCount(event.target.value)} required />

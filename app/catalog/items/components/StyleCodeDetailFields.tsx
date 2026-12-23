@@ -5,6 +5,9 @@ import { AttributeOptionValue, resolveAttributeOptionName } from '@/shared/utils
 
 interface StyleCodeDetailFieldsProps {
   styleCode: string;
+  sortNo?: number | null | '';
+  onSortNoChange?: (value: number | '') => void;
+  onSortNoBlur?: () => void;
   eanCode: string;
   mrp: number | string;
   brand?: string;
@@ -13,18 +16,39 @@ interface StyleCodeDetailFieldsProps {
   browseDisabled?: boolean;
 }
 
-/** Read-only style code detail row — values come from the style code master. */
+/** Style code detail row. Sort No belongs to this item; the other values come from the style code master. */
 export function StyleCodeDetailFields({
   styleCode,
+  sortNo,
+  onSortNoChange,
+  onSortNoBlur,
   eanCode,
   mrp,
   brand,
-  pack,
   onBrowseStyleCode,
   browseDisabled,
 }: StyleCodeDetailFieldsProps) {
   return (
     <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-4">
+      <div>
+        <label className="form-label">Sort No</label>
+        <input
+          type="number"
+          min={1}
+          step={1}
+          className="form-control"
+          value={sortNo ?? ''}
+          readOnly={!onSortNoChange}
+          onChange={(event) => {
+            if (!onSortNoChange) return;
+            const raw = event.target.value;
+            onSortNoChange(raw === '' ? '' : Number(raw));
+          }}
+          onBlur={onSortNoBlur}
+          aria-label="Sort number for this item. 1 is the newest style code."
+          title="Sort No for this item. 1 is the newest style code."
+        />
+      </div>
       <div>
         <label className="form-label">Style Code</label>
         <input
@@ -55,10 +79,6 @@ export function StyleCodeDetailFields({
       <div>
         <label className="form-label">Brand</label>
         <input type="text" className="form-control bg-gray-50" value={brand ?? ''} readOnly />
-      </div>
-      <div>
-        <label className="form-label">Pack</label>
-        <input type="text" className="form-control bg-gray-50" value={pack ?? ''} readOnly />
       </div>
     </div>
   );

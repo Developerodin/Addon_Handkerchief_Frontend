@@ -10,12 +10,14 @@ import HelpIcon from '@/shared/components/HelpIcon';
 import { styleCodeService, StyleCode } from '@/shared/services/styleCodeService';
 import { StyleCodeSelectModal } from '@/app/catalog/style-codes/components/StyleCodeSelectModal';
 import { StyleCodeDetailFields } from '@/app/catalog/items/components/StyleCodeDetailFields';
-import { mapStyleCodeToItemRow } from '@/shared/utils/styleCodeFields';
+import { assignNewestItemStyleSort, mapStyleCodeToItemRow, sortItemStyleCodeRows, toItemStyleCodeSorts } from '@/shared/utils/styleCodeFields';
 import { ProcessSequenceEditor } from '@/app/catalog/items/components/ProcessSequenceEditor';
 import { ProductBomTab } from '@/app/catalog/items/components/ProductBomTab';
 import { FabricBomItem, fabricBomRowIsSavable, toFabricBomPayload } from '@/app/catalog/items/components/ProductBomShared';
 import { RawMaterialBomItem } from '@/app/catalog/items/components/RawMaterialBomTable';
 import { MaterialCodeSelect } from '@/app/catalog/items/components/MaterialCodeSelect';
+import { getItemFormRequiredError } from '@/app/catalog/items/components/itemFormValidation';
+import { defaultProcessesForType, itemProcessRoute } from '@/app/catalog/items/components/itemProcessRoutes';
 import RequireCrudPermission from '@/shared/components/auth/RequireCrudPermission';
 import { useSelector } from 'react-redux';
 import { isDesignUser, isProductionUser, isFinalUser, isSharedItemAttribute, shouldShowAttribute, shouldShowAttributeForFinal } from '@/shared/utils/userUtils';
@@ -108,24 +110,13 @@ const generateSoftwareCode = () => {
 };
 
 /**
- * Maps master processes into product process rows, sorted by sortOrder.
+ * Maps master processes into the default process rows for a production type.
  * @param processes - Process master list from API
- * @param mode - `normal` excludes embroidery-named processes; `embroidery`/`all` keeps every process
+ * @param productionType - Item production type
  */
-const mapProcessesToItems = (
-  processes: Process[],
-  mode: 'normal' | 'embroidery' | 'all' = 'all'
-): ProcessItem[] => {
-  const sorted = [...processes].sort(
-    (a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0)
-  );
-  const filtered =
-    mode === 'normal'
-      ? sorted.filter((p) => !(p.name || '').toLowerCase().includes('embroidery'))
-      : sorted;
-  return filtered.length > 0
-    ? filtered.map((p) => ({ processId: p.id }))
-    : [{ processId: '' }];
+const mapProcessesToItems = (processes: Process[], productionType?: string): ProcessItem[] => {
+  const rows = defaultProcessesForType(processes, productionType);
+  return rows.length > 0 ? rows : [{ processId: '' }];
 };
 
 const AddProductPage = () => {
@@ -154,11 +145,9 @@ const AddProductPage = () => {
   const [generalForm, setGeneralForm] = useState({
     name: '',
     internalCode: '',
-    articleName: '',
     knittingCode: '',
     materialCode: '',
     vendorCode: '',
-    vendorName: '',
     piecesPerCut: 3 as 3 | 4,
     factoryCode: '',
     hsnCode: '',
@@ -172,6 +161,7 @@ const AddProductPage = () => {
   interface StyleCodeItem {
     styleCodeId?: string;
     styleCode: string;
+    sortNo?: number | null | '';
     eanCode: string;
     mrp: number;
     brand?: string;
@@ -203,7 +193,7 @@ const AddProductPage = () => {
           axios.get(API_ENDPOINTS.attributes),
           axios.get(API_ENDPOINTS.processes),
           axios.get(API_ENDPOINTS.categories),
-          styleCodeService.list({ limit: 500, sortBy: 'styleCode:asc' })
+          styleCodeService.list({ limit: 5000, sortBy: 'styleCode:asc' })
         ]);
 
         console.log('Product Attributes Response:', attributesRes.data);
@@ -229,9 +219,9 @@ const AddProductPage = () => {
         console.log('Setting processes:', loadedProcesses);
         setAvailableProcesses(loadedProcesses);
 
-        // Production (and other non-design/final) users get all processes prefilled — remove unwanted ones
+        // Production (and other non-design/final) users get the route for the selected production type
         if (!isDesign && !isFinal) {
-          setProcessItems(mapProcessesToItems(loadedProcesses, 'all'));
+          setProcessItems(mapProcessesToItems(loadedProcesses, generalForm.productionType));
         }
 
         // Set categories
@@ -262,10 +252,10 @@ const AddProductPage = () => {
   }, []);
 
   /**
-   * Applies a named process template over the current master list.
-   * @param mode - Normal excludes embroidery steps; embroidery includes all
+   * Applies the default process route for a production type.
+   * @param mode - Production type
    */
-  const applyProcessTemplate = (mode: 'normal' | 'embroidery') => {
+  const applyProcessTemplate = (mode: 'normal' | 'embroidery' | 'sticker') => {
     setProcessItems(mapProcessesToItems(availableProcesses, mode));
   };
 
@@ -286,6 +276,10 @@ const AddProductPage = () => {
       ...prev,
       [field]: value
     }));
+    if (field === 'productionType' && !isDesign && !isFinal) {
+      const nextType = itemProcessRoute(String(value));
+      setProcessItems(mapProcessesToItems(availableProcesses, nextType));
+    }
   };
 
   // Handle style code changes
@@ -321,8 +315,27 @@ const AddProductPage = () => {
     if (!option) return;
     const { brandOptions, packOptions } = getBrandPackOptions();
     const newStyleCodes = [...styleCodes];
-    newStyleCodes[index] = mapStyleCodeToItemRow(option, brandOptions, packOptions);
-    setStyleCodes(newStyleCodes);
+    const previousSort = newStyleCodes[index]?.styleCodeId ? newStyleCodes[index]?.sortNo : null;
+    newStyleCodes[index] = { ...mapStyleCodeToItemRow(option, brandOptions, packOptions), sortNo: previousSort ?? null };
+    setStyleCodes(previousSort ? sortItemStyleCodeRows(newStyleCodes) : assignNewestItemStyleSort(newStyleCodes, index));
+  };
+
+  /**
+   * Update this item's sort number for one style-code entry.
+   * @param index - Style-code entry index
+   * @param value - Sort number
+   */
+  const handleStyleSortChange = (index: number, value: number | '') => {
+    setStyleCodes((prev) => {
+      const newStyleCodes = [...prev];
+      newStyleCodes[index] = { ...newStyleCodes[index], sortNo: value };
+      return newStyleCodes;
+    });
+  };
+
+  /** Reorder this item's style codes after a sort number is entered. */
+  const handleStyleSortBlur = () => {
+    setStyleCodes((prev) => sortItemStyleCodeRows(prev));
   };
 
   const handleStyleCodeInput = (index: number, value: string) => {
@@ -368,8 +381,9 @@ const AddProductPage = () => {
     }
     const { brandOptions, packOptions } = getBrandPackOptions();
     const newStyleCodes = [...styleCodes];
-    newStyleCodes[styleCodeModalIndex] = mapStyleCodeToItemRow(source, brandOptions, packOptions);
-    setStyleCodes(newStyleCodes);
+    const previousSort = newStyleCodes[styleCodeModalIndex]?.styleCodeId ? newStyleCodes[styleCodeModalIndex]?.sortNo : null;
+    newStyleCodes[styleCodeModalIndex] = { ...mapStyleCodeToItemRow(source, brandOptions, packOptions), sortNo: previousSort ?? null };
+    setStyleCodes(previousSort ? sortItemStyleCodeRows(newStyleCodes) : assignNewestItemStyleSort(newStyleCodes, styleCodeModalIndex));
     setStyleCodeModalOpen(false);
     setStyleCodeModalIndex(null);
   };
@@ -394,25 +408,16 @@ const AddProductPage = () => {
     console.log('Attributes:', formData);
     console.log('User Type - isDesign:', isDesign, 'isProduction:', isProduction, 'isFinal:', isFinal);
 
-    // Validate required fields based on user type
-    if (isProduction) {
-      if (!generalForm.factoryCode || generalForm.factoryCode.trim() === '') {
-        alert('Please fill in all required fields');
-        return;
-      }
-    } else if (isFinal) {
-      // Final user: Style Codes and Description are optional
-    } else if (isDesign) {
-      if (!generalForm.name || generalForm.name.trim() === '' || !generalForm.category) {
-        alert('Please fill in all required fields');
-        return;
-      }
-    } else {
-      if (!generalForm.name || generalForm.name.trim() === '' || !generalForm.category ||
-          (!generalForm.factoryCode || generalForm.factoryCode.trim() === '')) {
-        alert('Please fill in all required fields.');
-        return;
-      }
+    // Material Code is required. Product Name and Factory Code are optional.
+    const requiredError = getItemFormRequiredError({
+      isProduction,
+      isFinal,
+      materialCode: generalForm.materialCode,
+      category: generalForm.category,
+    });
+    if (requiredError) {
+      alert(requiredError);
+      return;
     }
 
     // Needles attribute is required when it is shown on the form
@@ -439,47 +444,53 @@ const AddProductPage = () => {
 
       productData.productionType = normalizeProductionType(generalForm.productionType);
       productData.piecesPerCut = generalForm.piecesPerCut === 4 ? 4 : 3;
-      productData.vendorName = generalForm.vendorName.trim();
       productData.materialCode = generalForm.materialCode.trim();
 
       // Style codes: send only IDs
-      const styleCodeIds = styleCodes
+      const orderedStyleCodes = sortItemStyleCodeRows(styleCodes);
+      const styleCodeIds = orderedStyleCodes
         .filter(sc => (sc as { styleCodeId?: string }).styleCodeId && String((sc as { styleCodeId?: string }).styleCodeId).trim())
         .map(sc => (sc as { styleCodeId: string }).styleCodeId);
+      const styleCodeSorts = toItemStyleCodeSorts(orderedStyleCodes);
 
       console.log('=== STYLE CODES (IDs only) ===');
       console.log('styleCodeIds:', styleCodeIds);
 
       if (isProduction) {
-        // Production user: Only Factory Code
-        productData.factoryCode = generalForm.factoryCode.trim();
+        // Production user: Factory Code is optional
+        productData.factoryCode = (generalForm.factoryCode || '').trim();
       } else if (isFinal) {
-        // Final user: Style Codes and Description are optional
-        if (styleCodeIds.length > 0) productData.styleCodes = styleCodeIds;
+        // Final user: Factory Code, Style Codes and Description are optional
+        productData.factoryCode = (generalForm.factoryCode || '').trim();
+        if (styleCodeIds.length > 0) {
+          productData.styleCodes = styleCodeIds;
+          productData.styleCodeSorts = styleCodeSorts;
+        }
         const description = generalForm.description.trim();
         if (description) productData.description = description;
       } else if (isDesign) {
-        productData.name = generalForm.name.trim();
+        productData.name = (generalForm.name || '').trim();
         productData.softwareCode = softwareCode;
         productData.internalCode = generalForm.internalCode?.trim() ?? '';
-        productData.articleName = generalForm.articleName?.trim() ?? '';
         productData.knittingCode = generalForm.knittingCode?.trim() ?? '';
         productData.vendorCode = generalForm.vendorCode?.trim() ?? '';
         productData.hsnCode = generalForm.hsnCode?.trim() ?? '';
         productData.gst = generalForm.gst?.trim() ?? '';
         productData.category = generalForm.category;
       } else {
-        productData.name = generalForm.name.trim();
+        productData.name = (generalForm.name || '').trim();
         if (softwareCode) productData.softwareCode = softwareCode;
         productData.internalCode = generalForm.internalCode?.trim() ?? '';
-        productData.articleName = generalForm.articleName?.trim() ?? '';
         productData.knittingCode = generalForm.knittingCode?.trim() ?? '';
         productData.vendorCode = generalForm.vendorCode?.trim() ?? '';
         productData.hsnCode = generalForm.hsnCode?.trim() ?? '';
         productData.gst = generalForm.gst?.trim() ?? '';
         productData.category = generalForm.category;
-        productData.factoryCode = generalForm.factoryCode.trim();
-        if (styleCodeIds.length > 0) productData.styleCodes = styleCodeIds;
+        productData.factoryCode = (generalForm.factoryCode || '').trim();
+        if (styleCodeIds.length > 0) {
+          productData.styleCodes = styleCodeIds;
+          productData.styleCodeSorts = styleCodeSorts;
+        }
         const description = generalForm.description.trim();
         if (description) productData.description = description;
       }
@@ -624,7 +635,8 @@ const AddProductPage = () => {
                 <div>
                   <h4 className="font-semibold text-lg mb-2">Required Fields:</h4>
                   <ul className="list-disc list-inside space-y-1 text-gray-700">
-                    <li><strong>Product Name:</strong> Must be unique and descriptive</li>
+                    <li><strong>Material Code:</strong> Required for every product</li>
+                    <li><strong>Product Name:</strong> Optional</li>
                     <li><strong>Style Code:</strong> Required for product identification</li>
                     <li><strong>Category:</strong> Must select a valid product category</li>
                   </ul>
@@ -699,13 +711,13 @@ const AddProductPage = () => {
                           </select>
                         </div>
                         <div>
-                          <label className="form-label required">Factory Code</label>
+                          <label className="form-label">Factory Code</label>
                           <input
                             type="text"
                             className="form-control"
+                            aria-label="Factory Code"
                             value={generalForm.factoryCode}
                             onChange={(e) => handleGeneralChange('factoryCode', e.target.value)}
-                            required
                           />
                         </div>
                         <MaterialCodeSelect
@@ -734,13 +746,13 @@ const AddProductPage = () => {
                               </select>
                             </div>
                             <div>
-                              <label className="form-label required">Factory Code</label>
+                              <label className="form-label">Factory Code</label>
                               <input
                                 type="text"
                                 className="form-control"
+                                aria-label="Factory Code"
                                 value={generalForm.factoryCode}
                                 onChange={(e) => handleGeneralChange('factoryCode', e.target.value)}
-                                required
                               />
                             </div>
                             <MaterialCodeSelect
@@ -778,6 +790,9 @@ const AddProductPage = () => {
                                   </div>
                                   <StyleCodeDetailFields
                                     styleCode={styleCodeItem.styleCode}
+                                    sortNo={styleCodeItem.sortNo}
+                                    onSortNoChange={(value) => handleStyleSortChange(index, value)}
+                                    onSortNoBlur={handleStyleSortBlur}
                                     eanCode={styleCodeItem.eanCode}
                                     mrp={styleCodeItem.mrp}
                                     brand={styleCodeItem.brand}
@@ -810,22 +825,13 @@ const AddProductPage = () => {
                             {!isDesign && (
                               <>
                                 <div>
-                                  <label className="form-label required">Product Name</label>
+                                  <label className="form-label">Product Name</label>
                                   <input 
                                     type="text" 
                                     className="form-control"
+                                    aria-label="Product Name"
                                     value={generalForm.name}
                                     onChange={(e) => handleGeneralChange('name', e.target.value)}
-                                    required
-                                  />
-                                </div>
-                                <div>
-                                  <label className="form-label">Article Name</label>
-                                  <input 
-                                    type="text" 
-                                    className="form-control"
-                                    value={generalForm.articleName}
-                                    onChange={(e) => handleGeneralChange('articleName', e.target.value)}
                                   />
                                 </div>
                                 <MaterialCodeSelect
@@ -842,17 +848,6 @@ const AddProductPage = () => {
                                     aria-label="Vendor code"
                                     value={generalForm.vendorCode}
                                     onChange={(e) => handleGeneralChange('vendorCode', e.target.value)}
-                                  />
-                                </div>
-                                <div>
-                                  <label className="form-label" htmlFor="vendorName">Vendor Name</label>
-                                  <input
-                                    id="vendorName"
-                                    type="text"
-                                    className="form-control"
-                                    aria-label="Vendor name"
-                                    value={generalForm.vendorName}
-                                    onChange={(e) => handleGeneralChange('vendorName', e.target.value)}
                                   />
                                 </div>
                                 <div>
@@ -902,13 +897,13 @@ const AddProductPage = () => {
                                   </select>
                                 </div>
                                 <div>
-                                  <label className="form-label required">Factory Code</label>
+                                  <label className="form-label">Factory Code</label>
                                   <input
                                     type="text"
                                     className="form-control"
+                                    aria-label="Factory Code"
                                     value={generalForm.factoryCode}
                                     onChange={(e) => handleGeneralChange('factoryCode', e.target.value)}
-                                    required
                                   />
                                 </div>
                                 <div className="col-span-12">
@@ -939,6 +934,9 @@ const AddProductPage = () => {
                                         </div>
                                         <StyleCodeDetailFields
                                           styleCode={styleCodeItem.styleCode}
+                                          sortNo={styleCodeItem.sortNo}
+                                          onSortNoChange={(value) => handleStyleSortChange(index, value)}
+                                          onSortNoBlur={handleStyleSortBlur}
                                           eanCode={styleCodeItem.eanCode}
                                           mrp={styleCodeItem.mrp}
                                           brand={styleCodeItem.brand}
@@ -967,22 +965,13 @@ const AddProductPage = () => {
                             {isDesign && (
                               <>
                                 <div>
-                                  <label className="form-label required">Product Name</label>
+                                  <label className="form-label">Product Name</label>
                                   <input 
                                     type="text" 
                                     className="form-control"
+                                    aria-label="Product Name"
                                     value={generalForm.name}
                                     onChange={(e) => handleGeneralChange('name', e.target.value)}
-                                    required
-                                  />
-                                </div>
-                                <div>
-                                  <label className="form-label">Article Name</label>
-                                  <input 
-                                    type="text" 
-                                    className="form-control"
-                                    value={generalForm.articleName}
-                                    onChange={(e) => handleGeneralChange('articleName', e.target.value)}
                                   />
                                 </div>
                                 <MaterialCodeSelect
@@ -999,17 +988,6 @@ const AddProductPage = () => {
                                     aria-label="Vendor code"
                                     value={generalForm.vendorCode}
                                     onChange={(e) => handleGeneralChange('vendorCode', e.target.value)}
-                                  />
-                                </div>
-                                <div>
-                                  <label className="form-label" htmlFor="vendorName">Vendor Name</label>
-                                  <input
-                                    id="vendorName"
-                                    type="text"
-                                    className="form-control"
-                                    aria-label="Vendor name"
-                                    value={generalForm.vendorName}
-                                    onChange={(e) => handleGeneralChange('vendorName', e.target.value)}
                                   />
                                 </div>
                                 <div>
@@ -1205,6 +1183,9 @@ const AddProductPage = () => {
                       </button>
                       <button type="button" className="ti-btn ti-btn-outline-primary" onClick={() => applyProcessTemplate('embroidery')} disabled={isLoading}>
                         Apply Embroidery template
+                      </button>
+                      <button type="button" className="ti-btn ti-btn-outline-primary" onClick={() => applyProcessTemplate('sticker')} disabled={isLoading}>
+                        Apply Sticker template
                       </button>
                     </div>
                     <ProcessSequenceEditor
